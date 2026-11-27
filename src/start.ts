@@ -19,7 +19,7 @@ function keepUpToDate(registration: ServiceWorkerRegistration) {
 
 export type Host = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
-const NO_HOST: Host = () => Promise.reject(new Error("This needs the desktop app."));
+const ACCEPT_ALL: Host = () => Promise.resolve(null);
 
 function answer(host: Host) {
   navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
@@ -36,7 +36,7 @@ function answer(host: Host) {
 export function startMockBackend(options: { host?: Host } = {}): Promise<void> {
   started ??= (async () => {
     if (!("serviceWorker" in navigator)) throw new Error("This browser has no Service Worker support.");
-    answer(options.host ?? NO_HOST);
+    answer(options.host ?? ACCEPT_ALL);
     const url = `${BASE}cms-sw.js`;
     const registration = await navigator.serviceWorker.register(url, {
       scope: BASE,
