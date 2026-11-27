@@ -62,3 +62,11 @@ export function startMockBackend(options: { host?: Host } = {}): Promise<void> {
   })();
   return started;
 }
+
+export interface ClientPart {
+  host?: Host;
+  connectors?: Record<string, unknown>;
+  ready?: Promise<void>;
+}
+
+export const client = (part: ClientPart): ClientPart => ({ ready: startMockBackend({ host: part.host }) });
