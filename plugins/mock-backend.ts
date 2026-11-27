@@ -28,8 +28,8 @@ const fsUrl = (base: string, file: string) => `${base}@fs/${file.split(path.sep)
 const BACKEND_MODULE = "virtual:mock-backend";
 
 export interface MockBackendOptions {
-  config: string;
-  seed: string;
+  config?: string;
+  seed?: string;
   watch?: string[];
   banner?: string;
   explode?: { frames?: ExplodeFrame[] };
@@ -58,11 +58,14 @@ function backendModule(paths: () => { config: string; seed: string }): Plugin {
   };
 }
 
-export default function mockBackend(options: MockBackendOptions): Plugin[] {
+export default function mockBackend(options: MockBackendOptions = {}): Plugin[] {
   let config: ResolvedConfig;
   let stamp = Date.now();
   const abs = (p: string) => path.resolve(config.root, p);
-  const paths = () => ({ config: abs(options.config), seed: abs(options.seed) });
+  const paths = () => ({
+    config: abs(options.config ?? "./src/config.ts"),
+    seed: abs(options.seed ?? "./src/seed.ts"),
+  });
   const modules = backendModule(paths);
   const explodeFrames = (): PlacedFrame[] => {
     const routes = (process.env.MOCK_EXPLODE_ROUTES ?? "")
