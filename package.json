@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "qs-esm": "^8.0.2",
-    "saastemlycrm-design-system": "link:saastemlycrm-design-system"
+    "saastemlycrm-design-system": "git+https://github.com/MahmoodKhalil57/saastemlycrm-design-system.git"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
