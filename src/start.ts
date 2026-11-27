@@ -17,9 +17,26 @@ function keepUpToDate(registration: ServiceWorkerRegistration) {
   document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check());
 }
 
-export function startMockBackend(): Promise<void> {
+export type Host = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+const NO_HOST: Host = () => Promise.reject(new Error("This needs the desktop app."));
+
+function answer(host: Host) {
+  navigator.serviceWorker.addEventListener("message", (event: MessageEvent) => {
+    const data = event.data as { type?: string; command?: string; args?: Record<string, unknown> } | null;
+    const port = event.ports[0];
+    if (data?.type !== "mock-runner:host" || !port || typeof data.command !== "string") return;
+    host(data.command, data.args).then(
+      (value) => port.postMessage({ ok: true, value }),
+      (e: unknown) => port.postMessage({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+    );
+  });
+}
+
+export function startMockBackend(options: { host?: Host } = {}): Promise<void> {
   started ??= (async () => {
     if (!("serviceWorker" in navigator)) throw new Error("This browser has no Service Worker support.");
+    answer(options.host ?? NO_HOST);
     const url = `${BASE}cms-sw.js`;
     const registration = await navigator.serviceWorker.register(url, {
       scope: BASE,

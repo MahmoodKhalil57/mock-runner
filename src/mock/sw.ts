@@ -1,5 +1,5 @@
 import config, { seedModules } from "virtual:mock-backend";
-import { Engine } from "./runtime/engine.ts";
+import { Engine, type Host } from "./runtime/engine.ts";
 import { RestApi } from "./runtime/rest.ts";
 import { seedsFromGlob } from "./runtime/seed.ts";
 import { IndexedDbStore } from "./runtime/store.ts";
@@ -9,11 +9,15 @@ interface ExtendableEvent extends Event {
 }
 interface FetchEvent extends ExtendableEvent {
   request: Request;
+  clientId: string;
   respondWith(response: Response | Promise<Response>): void;
 }
 declare const self: {
   registration: { scope: string };
-  clients: { claim(): Promise<void> };
+  clients: {
+    claim(): Promise<void>;
+    get(id: string): Promise<{ postMessage(message: unknown, transfer: Transferable[]): void } | undefined>;
+  };
   location: Location;
   skipWaiting(): Promise<void>;
   addEventListener(type: "install" | "activate", listener: (event: ExtendableEvent) => void): void;
@@ -87,11 +91,27 @@ async function fresh(): Promise<Response> {
   return (await Promise.race([network.catch(() => undefined), slow])) ?? saved;
 }
 
+const HOST = "mock-runner:host";
+
+const hostFor =
+  (clientId: string): Host =>
+  async (command, args) => {
+    const client = await self.clients.get(clientId);
+    if (!client) throw new Error("The page that asked is gone.");
+    const channel = new MessageChannel();
+    const reply = new Promise<unknown>((resolve, reject) => {
+      channel.port1.onmessage = (e: MessageEvent<{ ok: boolean; value?: unknown; error?: string }>) =>
+        e.data.ok ? resolve(e.data.value) : reject(new Error(e.data.error));
+    });
+    client.postMessage({ type: HOST, command, args }, [channel.port2]);
+    return reply;
+  };
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
   if (url.pathname === apiRoute || url.pathname.startsWith(`${apiRoute}/`)) {
-    event.respondWith(api.handle(event.request));
+    event.respondWith(api.handle(event.request, event.clientId ? hostFor(event.clientId) : undefined));
     return;
   }
   if (url.pathname === `${base}explode` || /^explode[/.]/.test(url.pathname.slice(base.length))) return;

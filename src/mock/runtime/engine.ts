@@ -30,6 +30,8 @@ import {
   text,
 } from "../../payload/index.ts";
 
+export type Host = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+
 export interface MockRequest {
   payload: Engine;
   user: (Doc & { collection: string }) | null;

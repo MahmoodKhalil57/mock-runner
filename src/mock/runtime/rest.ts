@@ -2,7 +2,7 @@ import { parseJoins, parsePopulate, parseSelect } from "../../payload/index.ts";
 import type { Endpoint, Where } from "payload";
 import { parse } from "qs-esm";
 import type { Doc } from "../../types.ts";
-import { Engine, type FileInput, type MockRequest } from "./engine.ts";
+import { Engine, type FileInput, type Host, type MockRequest } from "./engine.ts";
 import { seedHash, seedStore, topUpSeed, type Seeds } from "./seed.ts";
 import type { Snapshot } from "./store.ts";
 import { APIError, isObject, notFound, unauthorized } from "../../payload/index.ts";
@@ -116,16 +116,16 @@ export class RestApi {
     return this.seeded;
   }
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, host?: Host): Promise<Response> {
     try {
       await this.ready();
-      return await this.route(request);
+      return await this.route(request, host);
     } catch (e) {
       return errorResponse(e);
     }
   }
 
-  private async route(request: Request): Promise<Response> {
+  private async route(request: Request, host?: Host): Promise<Response> {
     const url = new URL(request.url);
     const root = this.engine.apiRoute;
     if (!url.pathname.startsWith(`${root}/`) && url.pathname !== root) throw notFound();
@@ -136,6 +136,7 @@ export class RestApi {
       unknown
     >;
     const req = await this.makeRequest(request, query);
+    if (host) req.context.host = host;
     const e = this.engine;
     const segments = path.split("/").filter(Boolean).map(decodeURIComponent);
     const [first, second, third] = segments;
