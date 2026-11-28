@@ -1,7 +1,30 @@
 /// <reference types="vite/client" />
 const BASE = import.meta.env.BASE_URL;
 
+declare const __MOCK_BUILD__: string | undefined;
+const BUILD = typeof __MOCK_BUILD__ === "undefined" ? "" : __MOCK_BUILD__;
+const RETRIED = "mock-runner:retried-build";
+
 let started: Promise<void> | undefined;
+
+async function sameBuild(registration: ServiceWorkerRegistration) {
+  if (!BUILD) return;
+  const theirs = await fetch(`${BASE}__mock-build`, { cache: "no-store" })
+    .then((r) => (r.ok ? r.text() : ""))
+    .catch(() => "");
+  if (theirs === BUILD) return;
+  let retried = "";
+  try {
+    retried = sessionStorage.getItem(RETRIED) ?? "";
+    sessionStorage.setItem(RETRIED, BUILD);
+  } catch {
+    retried = BUILD;
+  }
+  if (retried === BUILD) return;
+  await registration.unregister();
+  location.reload();
+  await new Promise(() => {});
+}
 
 const UPDATE_CHECK_INTERVAL = 30_000;
 
@@ -59,6 +82,7 @@ export function startMockBackend(options: { host?: Host } = {}): Promise<void> {
         await new Promise(() => {});
       }
     }
+    await sameBuild(registration);
     keepUpToDate(registration);
   })();
   return started;

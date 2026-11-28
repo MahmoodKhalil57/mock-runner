@@ -28,6 +28,8 @@ declare const self: {
 export const base = new URL(self.registration.scope).pathname;
 export const apiRoute = `${base}api`;
 
+declare const __MOCK_BUILD__: string | undefined;
+const build = typeof __MOCK_BUILD__ === "undefined" ? "" : __MOCK_BUILD__;
 declare const __PRECACHE__: { version: string; core: string[]; later: string[] } | undefined;
 const precache = typeof __PRECACHE__ === "undefined" ? null : __PRECACHE__;
 const CACHE = precache ? `mock-runner-${precache.version}` : "";
@@ -117,6 +119,12 @@ export function serve(handle: ApiHandler) {
   self.addEventListener("fetch", (event) => {
     const url = new URL(event.request.url);
     if (url.origin !== location.origin) return;
+    if (url.pathname === `${base}__mock-build`) {
+      event.respondWith(
+        new Response(build, { headers: { "content-type": "text/plain", "cache-control": "no-store" } }),
+      );
+      return;
+    }
     if (url.pathname === apiRoute || url.pathname.startsWith(`${apiRoute}/`)) {
       event.respondWith(handle(event.request, event.clientId || undefined));
       return;

@@ -92,6 +92,7 @@ function backendModule(paths: () => Paths, network: boolean): Plugin {
 export default function mockBackend(options: MockBackendOptions = {}): Plugin[] {
   let config: ResolvedConfig;
   let stamp = Date.now();
+  const buildId = JSON.stringify(String(Date.now()));
   const abs = (p: string) => path.resolve(config.root, p);
   const network = options.backend === "network";
   const SW_ENTRY = SW_ENTRIES[network ? "network" : "mock"];
@@ -145,6 +146,10 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
 
       hotUpdate() {
         if (this.environment.name === "client") watch?.changed();
+      },
+
+      config() {
+        return { define: { __MOCK_BUILD__: buildId } };
       },
 
       configResolved(resolved) {
@@ -255,7 +260,7 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
             envPrefix: config.envPrefix,
             logLevel: "warn",
             plugins: [backendModule(paths, network)],
-            define: { __PRECACHE__: precache ? JSON.stringify(precache) : "undefined" },
+            define: { __PRECACHE__: precache ? JSON.stringify(precache) : "undefined", __MOCK_BUILD__: buildId },
             build: {
               outDir: config.build.outDir,
               emptyOutDir: false,
