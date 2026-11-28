@@ -8,11 +8,15 @@ interface FetchEvent extends ExtendableEvent {
   clientId: string;
   respondWith(response: Response | Promise<Response>): void;
 }
+interface Asker {
+  postMessage(message: unknown, transfer: Transferable[]): void;
+}
 declare const self: {
   registration: { scope: string };
   clients: {
     claim(): Promise<void>;
-    get(id: string): Promise<{ postMessage(message: unknown, transfer: Transferable[]): void } | undefined>;
+    get(id: string): Promise<Asker | undefined>;
+    matchAll(options: { type: "window" }): Promise<(Asker & { focused: boolean })[]>;
   };
   location: Location;
   skipWaiting(): Promise<void>;
@@ -86,10 +90,17 @@ async function fresh(): Promise<Response> {
 
 const HOST = "mock-runner:host";
 
+async function askerOf(clientId: string | undefined) {
+  const asker = clientId ? await self.clients.get(clientId) : undefined;
+  if (asker) return asker;
+  const windows = await self.clients.matchAll({ type: "window" });
+  return windows.find((w) => w.focused) ?? windows[0];
+}
+
 export const hostFor =
-  (clientId: string): Host =>
+  (clientId: string | undefined): Host =>
   async (command, args) => {
-    const client = await self.clients.get(clientId);
+    const client = await askerOf(clientId);
     if (!client) throw new Error("The page that asked is gone.");
     const channel = new MessageChannel();
     const reply = new Promise<unknown>((resolve, reject) => {

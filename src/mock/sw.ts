@@ -11,6 +11,6 @@ const api = new RestApi(engine, seedsFromGlob(seedModules));
 const users = config.admin?.user ?? config.collections.find((c) => c.auth)?.slug ?? "users";
 
 serve((request, clientId) => {
-  const host = clientId ? hostFor(clientId) : undefined;
+  const host = hostFor(clientId);
   return new ViewApi(views, (r) => api.handle(r, host), { apiRoute, users }).handle(request);
 });
