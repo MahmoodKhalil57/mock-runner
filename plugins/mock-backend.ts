@@ -64,7 +64,7 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
   const abs = (p: string) => path.resolve(config.root, p);
   const paths = () => ({
     config: abs(options.config ?? "./payloadcms-config/config.ts"),
-    seed: abs(options.seed ?? "./payloadcms-config/seed.ts"),
+    seed: abs(options.seed ?? "./lib/seed.ts"),
   });
   const modules = backendModule(paths);
   const explodeFrames = (): PlacedFrame[] => {
