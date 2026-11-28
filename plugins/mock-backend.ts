@@ -18,6 +18,7 @@ import {
 } from "../src/explode/pages.ts";
 import { captureCheckpoints, SCALE, typeOf } from "./checkpoints.ts";
 import { explodeSvg } from "./explode-svg.ts";
+import { openViewer } from "./explode-viewer.ts";
 import { explodeWatch, type ExplodeWatch } from "./explode-watch.ts";
 
 const SW_ENTRIES = {
@@ -29,6 +30,7 @@ const PAGES = ["explode", "explode/frame"];
 const pageFile = (page: string) => path.join(PAGES_ROOT, page, "index.html");
 const fsUrl = (base: string, file: string) => `${base}@fs/${file.split(path.sep).join("/").replace(/^\//, "")}`;
 const BACKEND_MODULE = "virtual:mock-backend";
+const DASHBOARD_MODULE = "virtual:mock-dashboard";
 
 export interface MockBackendOptions {
   backend?: "mock" | "network";
@@ -62,13 +64,23 @@ interface Paths {
 
 function backendModule(paths: () => Paths, network: boolean): Plugin {
   const id = "\0" + BACKEND_MODULE;
+  const dashboardId = "\0" + DASHBOARD_MODULE;
   const spec = (p: string) => JSON.stringify(p.split(path.sep).join("/"));
   return {
     name: "mock-runner:backend-module",
-    resolveId: (source) => (source === BACKEND_MODULE ? id : null),
+    resolveId: (source) => (source === BACKEND_MODULE ? id : source === DASHBOARD_MODULE ? dashboardId : null),
     load(source) {
-      if (source !== id) return null;
       const p = paths();
+      if (source === dashboardId)
+        return [
+          'import { dashboardOf } from "saastemlycrm-design-system/contracts";',
+          `import backend from ${spec(p.config)};`,
+          `import frontend from ${spec(p.frontend)};`,
+          `import { code } from ${spec(p.frontendCode)};`,
+          "export default dashboardOf(backend, frontend, code);",
+          "",
+        ].join("\n");
+      if (source !== id) return null;
       const views = [
         'import { backendOf, viewsOf } from "saastemlycrm-design-system/contracts";',
         `import backend from ${spec(p.config)};`,
@@ -166,11 +178,30 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
             log: (message) => server.config.logger.info(message, { timestamp: true }),
           });
           server.httpServer?.once("close", () => void watch?.close());
+          if (process.env.MOCK_EXPLODE_VIEWER === "1")
+            server.httpServer?.once("listening", () => {
+              const close = openViewer(explodeCache("dev"), path.basename(config.root), (message) =>
+                server.config.logger.info(message, { timestamp: true }),
+              );
+              server.httpServer?.once("close", close);
+            });
         }
         const dirs = watched();
         server.watcher.add(dirs);
+        const graph = server.environments.client.moduleGraph;
+        const inWorker = (file: string) => {
+          const seen = new Set<unknown>();
+          const queue = [...(graph.getModulesByFile(normalizePath(path.resolve(file))) ?? [])];
+          for (let m = queue.shift(); m; m = queue.shift()) {
+            if (seen.has(m)) continue;
+            seen.add(m);
+            if (m.file && path.resolve(m.file) === path.resolve(SW_ENTRY)) return true;
+            queue.push(...m.importers);
+          }
+          return false;
+        };
         server.watcher.on("all", (_event, file) => {
-          if (!dirs.some((d) => path.resolve(file).startsWith(d))) return;
+          if (!dirs.some((d) => path.resolve(file).startsWith(d)) && !inWorker(file)) return;
           stamp = Date.now();
           server.ws.send({ type: "full-reload" });
         });

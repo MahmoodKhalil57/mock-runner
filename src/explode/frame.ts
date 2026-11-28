@@ -1,6 +1,7 @@
 import "saastemlycrm-design-system/styles.css";
 import { startDashboard } from "saastemlycrm-design-system/app";
 import config, { seedModules } from "virtual:mock-backend";
+import dashboard from "virtual:mock-dashboard";
 import { seedsFromGlob } from "../mock/runtime/seed.ts";
 import { startMockBackend } from "../start.ts";
 import { BLANK_ROUTE, FRAME_PATH, OPAQUE, frameSearch, renderKey, shellSettled } from "./pages.ts";
@@ -14,7 +15,7 @@ if (!customElements.get("explode-blank")) customElements.define("explode-blank",
 
 const BASE = import.meta.env.BASE_URL;
 const ROOT = BASE.replace(/\/$/, "");
-const project = config as unknown as DashboardConfig;
+const project: DashboardConfig = dashboard;
 const userSlug = config.admin?.user ?? config.collections.find((c) => c.auth)?.slug ?? "users";
 const people = (seedsFromGlob(seedModules).collections[userSlug] ?? []).filter(
   (u): u is Person => typeof u.email === "string" && typeof u.password === "string" && !!u.password,
@@ -34,7 +35,11 @@ const routeOf = () => {
 };
 
 const start = params.get("route");
-if (start && start.startsWith("/") && start !== BLANK_ROUTE) history.replaceState(null, "", pathOf(start));
+const enter = () => {
+  if (!start || !start.startsWith("/") || start === BLANK_ROUTE) return;
+  history.replaceState(null, "", pathOf(start));
+  window.dispatchEvent(new PopStateEvent("popstate"));
+};
 
 const blank: DashboardConfig = {
   ...project,
@@ -85,7 +90,7 @@ async function go(route: string) {
   await shell?.updateComplete;
 }
 
-const ready = signIn();
+const ready = signIn().then(enter);
 
 const moving = () =>
   document
