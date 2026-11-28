@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 const BASE = import.meta.env.BASE_URL;
 
 let started: Promise<void> | undefined;
