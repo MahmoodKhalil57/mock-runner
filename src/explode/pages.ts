@@ -16,6 +16,13 @@ export const SIZES = [
   { width: 741, height: 640 },
   { width: 742, height: 640 },
 ];
+export type Open = "nav" | "both";
+export const OPEN_FRAMES: { width: number; height: number; open: Open }[] = [
+  { width: 636, height: 640, open: "nav" },
+  { width: 741, height: 640, open: "nav" },
+  { width: 742, height: 640, open: "nav" },
+  { width: 742, height: 640, open: "both" },
+];
 export const FRAME_GAP = 80;
 export const ROW_GAP = 120;
 export const LABEL_SPACE = 40;
@@ -30,6 +37,7 @@ export interface ExplodeFrame {
   width: number;
   height: number;
   as?: string;
+  open?: Open;
 }
 
 export interface PlacedFrame extends ExplodeFrame {
@@ -66,30 +74,37 @@ const slugOf = (route: string) =>
     .replace(/[^a-z0-9]+/gi, "-")
     .toLowerCase() || "home";
 
-export function framesOf(routes: string[], sizes = SIZES, as?: string): ExplodeFrame[] {
+export function framesOf(
+  routes: string[],
+  sizes: { width: number; height: number; open?: Open }[] = SIZES,
+  as?: string,
+): ExplodeFrame[] {
   return routes.flatMap((route) =>
-    sizes.map(({ width, height }) => ({
-      id: route === BLANK_ROUTE ? `${width}x${height}` : `${slugOf(route)}-${width}x${height}`,
+    sizes.map(({ width, height, open }) => ({
+      id: `${route === BLANK_ROUTE ? "" : `${slugOf(route)}-`}${width}x${height}${open ? `-${open}` : ""}`,
       route,
       width,
       height,
       ...(as ? { as } : {}),
+      ...(open ? { open } : {}),
     })),
   );
 }
 
-export const defaultFrames = () => framesOf([BLANK_ROUTE]);
+export const defaultFrames = () => framesOf([BLANK_ROUTE], [...SIZES, ...OPEN_FRAMES]);
+
+const OPENED: Record<Open, string> = { nav: "left sidebar open", both: "both sidebars open" };
 
 export function labelOf(frame: ExplodeFrame) {
   const size = `${frame.width} × ${frame.height}`;
   const where = frame.route === BLANK_ROUTE ? "" : `${frame.route} · `;
-  return `${where}${size}${frame.as ? ` · ${frame.as}` : ""}`;
+  return `${where}${size}${frame.as ? ` · ${frame.as}` : ""}${frame.open ? ` · ${OPENED[frame.open]}` : ""}`;
 }
 
 export function layout(frames: ExplodeFrame[], gap = FRAME_GAP, rowGap = ROW_GAP): PlacedFrame[] {
   const rows = new Map<string, ExplodeFrame[]>();
   for (const frame of frames) {
-    const key = `${frame.route}\n${frame.as ?? ""}`;
+    const key = `${frame.route}\n${frame.as ?? ""}\n${frame.open ? "open" : ""}`;
     rows.set(key, [...(rows.get(key) ?? []), frame]);
   }
   const placed: PlacedFrame[] = [];
@@ -113,10 +128,11 @@ export function boundsOf(frames: PlacedFrame[]) {
   };
 }
 
-export function frameSearch(route: string, as?: string | null) {
+export function frameSearch(route: string, as?: string | null, open?: Open | null) {
   const params = new URLSearchParams();
   if (route !== BLANK_ROUTE) params.set("route", route);
   if (as) params.set("as", as);
+  if (open) params.set("open", open);
   const search = params.toString();
   return search ? `?${search}` : "";
 }

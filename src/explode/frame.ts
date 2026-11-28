@@ -9,6 +9,11 @@ import { BLANK_ROUTE, FRAME_PATH, OPAQUE, frameSearch, renderKey, shellSettled }
 type DashboardConfig = Parameters<typeof startDashboard>[0]["config"];
 type Person = { id: string; email: string; password: string; name?: string; initials?: string; role?: string };
 type App = HTMLElement & { route?: unknown; updateComplete?: Promise<unknown> };
+type Shell = HTMLElement & {
+  updateComplete?: Promise<unknown>;
+  toggleNav(open?: boolean): Promise<unknown>;
+  toggleAside(open?: boolean): Promise<unknown>;
+};
 
 class ExplodeBlank extends HTMLElement {}
 if (!customElements.get("explode-blank")) customElements.define("explode-blank", ExplodeBlank);
@@ -23,6 +28,8 @@ const people = (seedsFromGlob(seedModules).collections[userSlug] ?? []).filter(
 
 const params = new URLSearchParams(location.search);
 const wanted = params.get("as")?.toLowerCase();
+const asked = params.get("open");
+const open = asked === "nav" || asked === "both" ? asked : null;
 const person =
   people.find((u) => wanted && (String(u.id).toLowerCase() === wanted || u.email.toLowerCase() === wanted)) ??
   people[0];
@@ -92,13 +99,28 @@ async function go(route: string) {
 
 const ready = signIn().then(enter);
 
+async function opened() {
+  await ready;
+  if (!open) return;
+  let shell = document.querySelector<Shell>("ui-app-shell");
+  while (!shell) {
+    await nextFrame();
+    shell = document.querySelector<Shell>("ui-app-shell");
+  }
+  await shell.updateComplete;
+  await shell.toggleNav(true);
+  if (open === "both") await shell.toggleAside(true);
+}
+
+const opening = opened();
+
 const moving = () =>
   document
     .getAnimations()
     .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
 
 async function settle(): Promise<true> {
-  await ready;
+  await opening;
   for (;;) {
     while (!shellSettled()) await nextFrame();
     await nextFrame();
@@ -125,7 +147,7 @@ async function shot(route: string) {
 window.explode = { ready, route: routeOf, go, settle, shot };
 
 import.meta.hot?.on("vite:beforeFullReload", () => {
-  history.replaceState(null, "", `${BASE}${FRAME_PATH}/${frameSearch(routeOf(), wanted)}`);
+  history.replaceState(null, "", `${BASE}${FRAME_PATH}/${frameSearch(routeOf(), wanted, open)}`);
 });
 
 void startDashboard({ config: blank, seedUsers: people, ready });

@@ -111,6 +111,8 @@ struct Viewer {
     y: f32,
     drag: Option<(f32, f32)>,
     fit_pending: bool,
+    moved: bool,
+    seen: (f32, f32),
     _watcher: Option<notify::RecommendedWatcher>,
     _follow: Task<()>,
 }
@@ -164,6 +166,8 @@ impl Viewer {
             y: 80.0,
             drag: None,
             fit_pending: true,
+            moved: false,
+            seen: (0.0, 0.0),
             _watcher: watcher.ok(),
             _follow: follow,
         }
@@ -253,6 +257,12 @@ impl Render for Viewer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = window.viewport_size();
         let (view_w, view_h) = (f32::from(view.width), f32::from(view.height));
+        if (view_w, view_h) != self.seen {
+            self.seen = (view_w, view_h);
+            if !self.moved {
+                self.fit_pending = true;
+            }
+        }
         if self.fit_pending
             && let Some(loaded) = &self.loaded
         {
@@ -341,6 +351,7 @@ impl Render for Viewer {
             .child(
                 button("fit", "Fit", false, colors).on_click(cx.listener(|this, _, _, cx| {
                     this.fit_pending = true;
+                    this.moved = false;
                     cx.notify();
                 })),
             )
@@ -374,6 +385,7 @@ impl Render for Viewer {
                 if let Some((from_x, from_y)) = this.drag {
                     this.x += x - from_x;
                     this.y += y - from_y;
+                    this.moved = true;
                     cx.notify();
                 }
                 this.drag = Some((x, y));
@@ -381,6 +393,7 @@ impl Render for Viewer {
             .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, window, cx| {
                 let delta = event.delta.pixel_delta(window.line_height());
                 let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+                this.moved = true;
                 if event.modifiers.control {
                     let factor = (1.0 + dy * 0.002).clamp(0.5, 2.0);
                     this.zoom_at(

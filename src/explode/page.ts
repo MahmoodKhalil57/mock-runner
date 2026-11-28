@@ -72,7 +72,7 @@ function goLive(screen: Screen) {
     const { frame: f } = screen;
     canvas.mark(f.id, "Loading");
     const frame = document.createElement("iframe");
-    frame.src = `${BASE}${FRAME_PATH}/${frameSearch(f.route, f.as ?? as)}`;
+    frame.src = `${BASE}${FRAME_PATH}/${frameSearch(f.route, f.as ?? as, f.open)}`;
     frame.title = `Dashboard at ${f.width} by ${f.height}, signed in`;
     frame.width = String(f.width);
     frame.height = String(f.height);

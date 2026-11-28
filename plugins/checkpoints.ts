@@ -19,6 +19,7 @@ import {
   type CheckpointShot,
   type FrameShots,
   type ManifestFrame,
+  type Open,
   type PlacedFrame,
   type Scheme,
   type Tier,
@@ -139,6 +140,7 @@ export interface AppKey {
   height: number;
   scheme: Scheme;
   as?: string;
+  open?: Open;
 }
 
 export interface App extends AppKey {
@@ -151,8 +153,15 @@ export function appsOf(frames: PlacedFrame[], shards = 1): (AppKey & { frames: P
   const groups = new Map<string, AppKey & { frames: PlacedFrame[] }>();
   for (const frame of frames)
     for (const scheme of SCHEMES) {
-      const key = `${frame.width}x${frame.height}|${scheme}|${frame.as ?? ""}`;
-      const group = groups.get(key) ?? { width: frame.width, height: frame.height, scheme, as: frame.as, frames: [] };
+      const key = `${frame.width}x${frame.height}|${scheme}|${frame.as ?? ""}|${frame.open ?? ""}`;
+      const group = groups.get(key) ?? {
+        width: frame.width,
+        height: frame.height,
+        scheme,
+        as: frame.as,
+        open: frame.open,
+        frames: [],
+      };
       group.frames.push(frame);
       groups.set(key, group);
     }
@@ -215,7 +224,7 @@ async function openContext(browser: Browser, clock: number) {
 export async function bootApp(
   context: BrowserContext,
   key: AppKey,
-  url: (route: string, as?: string) => string,
+  url: (route: string, as?: string, open?: Open) => string,
   route: string,
   prepare?: (page: Page) => Promise<void>,
 ): Promise<App> {
@@ -230,7 +239,7 @@ export async function bootApp(
     deviceScaleFactor: SCALE,
     mobile: false,
   });
-  await page.goto(url(route, key.as), { waitUntil: "load" });
+  await page.goto(url(route, key.as, key.open), { waitUntil: "load" });
   await settle(page).catch((e: unknown) => {
     throw new Error(
       `mock-runner: the explode frame at ${key.width}×${key.height} (${key.scheme}) never settled: ${(e as Error).message}`,
@@ -241,8 +250,8 @@ export async function bootApp(
 
 export const captureClock = (at = Date.now()) => at - (at % 86_400_000);
 
-export const frameUrl = (origin: string, base: string) => (route: string, as?: string) =>
-  `${origin}${base}${FRAME_PATH}/${frameSearch(route, as)}`;
+export const frameUrl = (origin: string, base: string) => (route: string, as?: string, open?: Open) =>
+  `${origin}${base}${FRAME_PATH}/${frameSearch(route, as, open)}`;
 
 export const fileOf = (frame: PlacedFrame, scheme: Scheme, tier: Tier) => `${frame.id}-${scheme}@${tier}.webp`;
 

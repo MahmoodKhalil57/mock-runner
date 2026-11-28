@@ -9,6 +9,7 @@ import {
   SCHEMES,
   SVG_FILE,
   TIERS,
+  type Open,
   type PlacedFrame,
 } from "../src/explode/pages.ts";
 import {
@@ -52,7 +53,7 @@ export function explodeWatch(
   const store = new ShotStore(shotsDir);
   let warms: Warm[] = [];
   let pool: ContextPool | null = null;
-  let url = (route: string, as?: string) => `${route}${as ?? ""}`;
+  let url = (route: string, as?: string, open?: Open) => `${route}${as ?? ""}${open ?? ""}`;
   let closed = false;
   let published = false;
   let epoch = 0;
@@ -86,7 +87,7 @@ export function explodeWatch(
     for (let attempt = 0; generation === epoch; attempt++) {
       try {
         if (reload) {
-          await page.goto(url(warm.frames[0]!.route, warm.app.as), { waitUntil: "load" });
+          await page.goto(url(warm.frames[0]!.route, warm.app.as, warm.app.open), { waitUntil: "load" });
           marks.loaded = Math.max(marks.loaded, performance.now());
         }
         await settle(page);
