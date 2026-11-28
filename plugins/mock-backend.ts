@@ -20,7 +20,10 @@ import { captureCheckpoints, SCALE, typeOf } from "./checkpoints.ts";
 import { explodeSvg } from "./explode-svg.ts";
 import { explodeWatch, type ExplodeWatch } from "./explode-watch.ts";
 
-const SW_ENTRY = path.resolve(import.meta.dirname, "../src/mock/sw.ts");
+const SW_ENTRIES = {
+  mock: path.resolve(import.meta.dirname, "../src/mock/sw.ts"),
+  network: path.resolve(import.meta.dirname, "../src/mock/views-sw.ts"),
+};
 const PAGES_ROOT = path.resolve(import.meta.dirname, "../src/explode/pages");
 const PAGES = ["explode", "explode/frame"];
 const pageFile = (page: string) => path.join(PAGES_ROOT, page, "index.html");
@@ -28,7 +31,11 @@ const fsUrl = (base: string, file: string) => `${base}@fs/${file.split(path.sep)
 const BACKEND_MODULE = "virtual:mock-backend";
 
 export interface MockBackendOptions {
+  backend?: "mock" | "network";
   config?: string;
+  frontend?: string;
+  code?: string;
+  frontendCode?: string;
   seed?: string;
   watch?: string[];
   banner?: string;
@@ -44,7 +51,15 @@ function placeholder(frames: PlacedFrame[]): CheckpointManifest {
   return { builtAt: new Date().toISOString(), source: "dev", deviceScaleFactor: SCALE, ...boundsOf(frames), frames };
 }
 
-function backendModule(paths: () => { config: string; seed: string }): Plugin {
+interface Paths {
+  config: string;
+  frontend: string;
+  code: string;
+  frontendCode: string;
+  seed: string;
+}
+
+function backendModule(paths: () => Paths, network: boolean): Plugin {
   const id = "\0" + BACKEND_MODULE;
   const spec = (p: string) => JSON.stringify(p.split(path.sep).join("/"));
   return {
@@ -52,8 +67,23 @@ function backendModule(paths: () => { config: string; seed: string }): Plugin {
     resolveId: (source) => (source === BACKEND_MODULE ? id : null),
     load(source) {
       if (source !== id) return null;
-      const { config, seed } = paths();
-      return `export { default } from ${spec(config)};\nexport { seedModules } from ${spec(seed)};\n`;
+      const p = paths();
+      const views = [
+        'import { backendOf, viewsOf } from "saastemlycrm-design-system/contracts";',
+        `import backend from ${spec(p.config)};`,
+        `import frontend from ${spec(p.frontend)};`,
+        `import { code as frontendCode } from ${spec(p.frontendCode)};`,
+        "export const views = viewsOf(frontend, frontendCode);",
+        'export const users = backend.admin?.user ?? backend.collections.find((c) => c.auth)?.slug ?? "users";',
+      ];
+      if (network) return `${views.join("\n")}\n`;
+      return [
+        ...views,
+        `import { code } from ${spec(p.code)};`,
+        "export default backendOf(backend, code);",
+        `export { seedModules } from ${spec(p.seed)};`,
+        "",
+      ].join("\n");
     },
   };
 }
@@ -62,11 +92,16 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
   let config: ResolvedConfig;
   let stamp = Date.now();
   const abs = (p: string) => path.resolve(config.root, p);
-  const paths = () => ({
-    config: abs(options.config ?? "./payloadcms-config/config.ts"),
+  const network = options.backend === "network";
+  const SW_ENTRY = SW_ENTRIES[network ? "network" : "mock"];
+  const paths = (): Paths => ({
+    config: abs(options.config ?? "./payloadcms-config-backend/config.ts"),
+    frontend: abs(options.frontend ?? "./payloadcms-config-frontend/config.ts"),
+    code: abs(options.code ?? "./lib/code.ts"),
+    frontendCode: abs(options.frontendCode ?? "./lib/code-frontend.ts"),
     seed: abs(options.seed ?? "./lib/seed.ts"),
   });
-  const modules = backendModule(paths);
+  const modules = backendModule(paths, network);
   const explodeFrames = (): PlacedFrame[] => {
     const routes = (process.env.MOCK_EXPLODE_ROUTES ?? "")
       .split(",")
@@ -92,6 +127,7 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
     [
       ...new Set([
         path.dirname(paths().config),
+        path.dirname(paths().frontend),
         path.dirname(paths().seed),
         ...(options.watch ?? []).map(abs),
         path.dirname(SW_ENTRY),
@@ -196,7 +232,7 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
           cacheDir: config.cacheDir,
           publicDir: false,
           logLevel: "warn",
-          plugins: [...designSystem(), backendModule(paths)],
+          plugins: [...designSystem(), backendModule(paths, network)],
           build: {
             outDir: out,
             emptyOutDir: false,
@@ -214,7 +250,7 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
             envDir: config.envDir,
             envPrefix: config.envPrefix,
             logLevel: "warn",
-            plugins: [backendModule(paths)],
+            plugins: [backendModule(paths, network)],
             define: { __PRECACHE__: precache ? JSON.stringify(precache) : "undefined" },
             build: {
               outDir: config.build.outDir,
@@ -230,6 +266,10 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
               },
             },
           });
+        if (network) {
+          await worker(await precacheOf(out));
+          return;
+        }
         await captureCheckpoints({
           out,
           base: config.base,
