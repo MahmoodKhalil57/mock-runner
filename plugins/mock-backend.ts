@@ -39,6 +39,7 @@ export interface MockBackendOptions {
   seed?: string;
   watch?: string[];
   banner?: string;
+  precache?: boolean;
   explode?: { frames?: ExplodeFrame[] };
 }
 
@@ -269,8 +270,9 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
               },
             },
           });
+        const offline = async () => (options.precache === false ? undefined : await precacheOf(out));
         if (network) {
-          await worker(await precacheOf(out));
+          await worker(await offline());
           return;
         }
         await captureCheckpoints({
@@ -281,7 +283,7 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
           worker: () => worker(undefined).then(() => undefined),
           log: (message) => config.logger.info(message),
         });
-        await worker(await precacheOf(out));
+        await worker(await offline());
         await copyFile(path.join(out, "index.html"), path.join(out, "404.html"));
         await writeFile(path.join(out, ".nojekyll"), "");
       },
