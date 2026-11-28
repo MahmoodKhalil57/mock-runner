@@ -95,8 +95,8 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
   const network = options.backend === "network";
   const SW_ENTRY = SW_ENTRIES[network ? "network" : "mock"];
   const paths = (): Paths => ({
-    config: abs(options.config ?? "./payloadcms-config-backend/config.ts"),
-    frontend: abs(options.frontend ?? "./payloadcms-config-frontend/config.ts"),
+    config: abs(options.config ?? "./lib/backend.ts"),
+    frontend: abs(options.frontend ?? "./lib/frontend.ts"),
     code: abs(options.code ?? "./lib/code.ts"),
     frontendCode: abs(options.frontendCode ?? "./lib/code-frontend.ts"),
     seed: abs(options.seed ?? "./lib/seed.ts"),
@@ -128,6 +128,9 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
       ...new Set([
         path.dirname(paths().config),
         path.dirname(paths().frontend),
+        abs("./payloadcms-config-backend"),
+        abs("./payloadcms-config-frontend"),
+        abs("./business-sm"),
         path.dirname(paths().seed),
         ...(options.watch ?? []).map(abs),
         path.dirname(SW_ENTRY),
