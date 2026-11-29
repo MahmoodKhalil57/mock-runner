@@ -2,6 +2,7 @@ import "saastemlycrm-design-system/styles.css";
 import { startDashboard } from "saastemlycrm-design-system/app";
 import config, { seedModules } from "virtual:mock-backend";
 import dashboard from "virtual:mock-dashboard";
+import { componentOf } from "saastemlycrm-design-system/src/lib/dashboard/project.ts";
 import { seedsFromGlob } from "../mock/runtime/seed.ts";
 import { startMockBackend } from "../start.ts";
 import { BLANK_ROUTE, FRAME_PATH, OPAQUE, frameSearch, renderKey, shellSettled } from "./pages.ts";
@@ -147,13 +148,46 @@ const leaves = (fields: Field[] = []): Field[] =>
     f.name ? [f] : f.fields ? leaves(f.fields) : f.tabs ? f.tabs.flatMap((t) => leaves(t.fields)) : [],
   );
 
-async function widgets() {
+type Source = { key: string; page: unknown; slug?: string; docId?: string };
+
+const pageOf = (component: unknown) => {
+  const c = componentOf(component);
+  return c?.tag === "app-widgets" ? c.props.page : undefined;
+};
+
+async function sources(): Promise<Source[]> {
   await ready;
+  const found: Source[] = [];
+  for (const [key, view] of Object.entries(project.admin?.components?.views ?? {})) {
+    const page = pageOf(view.Component);
+    if (page && !view.path?.startsWith("/explode")) found.push({ key, page });
+  }
+  for (const c of project.collections as unknown as (Collection & {
+    admin?: { components?: { views?: Record<string, unknown> } };
+  })[]) {
+    const views = c.admin?.components?.views ?? {};
+    const tabs = Object.entries(views).flatMap(([name, v]) =>
+      name === "edit" && v && typeof v === "object"
+        ? Object.entries(v as Record<string, { Component?: unknown }>).map(
+            ([tab, t]) => [`${name}.${tab}`, t?.Component] as const,
+          )
+        : [[name, (v as { Component?: unknown } | undefined)?.Component] as const],
+    );
+    const pages = tabs.flatMap(([name, component]) => {
+      const page = pageOf(component);
+      return page ? [{ name, page }] : [];
+    });
+    if (!pages.length) continue;
+    const docId = (await firstId(c.slug)) ?? undefined;
+    for (const { name, page } of pages) found.push({ key: `${c.slug}.${name}`, page, slug: c.slug, docId });
+  }
+  return found.length ? found : [{ key: "generated", page: { widgets: await generated() } }];
+}
+
+async function generated() {
   let chosen: Collection | undefined;
-  let id: string | null = null;
   for (const c of collections()) {
-    id = await firstId(c.slug);
-    if (id !== null) {
+    if ((await firstId(c.slug)) !== null) {
       chosen = c;
       break;
     }
@@ -185,11 +219,23 @@ async function widgets() {
   ];
 }
 
-type Board = HTMLElement & { board?: string; page?: unknown; user?: unknown; access?: unknown };
+type Board = HTMLElement & {
+  board?: string;
+  page?: unknown;
+  user?: unknown;
+  access?: unknown;
+  slug?: string;
+  docId?: string;
+};
 
 class ExplodeWidgets extends HTMLElement {
   #user: unknown;
   #access: unknown;
+  #drawn = false;
+
+  #boards() {
+    return [...this.querySelectorAll<Board>("app-widgets")];
+  }
 
   get access() {
     return this.#access;
@@ -197,14 +243,7 @@ class ExplodeWidgets extends HTMLElement {
 
   set access(value: unknown) {
     this.#access = value;
-    const board = this.querySelector<Board>("app-widgets");
-    if (board) board.access = value;
-  }
-  #drawn = false;
-
-  connectedCallback() {
-    this.setAttribute("aria-busy", "true");
-    void this.#draw();
+    for (const board of this.#boards()) board.access = value;
   }
 
   get user() {
@@ -213,19 +252,28 @@ class ExplodeWidgets extends HTMLElement {
 
   set user(value: unknown) {
     this.#user = value;
-    const board = this.querySelector<Board>("app-widgets");
-    if (board) board.user = value;
+    for (const board of this.#boards()) board.user = value;
+  }
+
+  connectedCallback() {
+    this.setAttribute("aria-busy", "true");
+    void this.#draw();
   }
 
   async #draw() {
     if (this.#drawn) return;
     this.#drawn = true;
-    const board = document.createElement("app-widgets") as Board;
-    board.setAttribute("board", "explode-widgets");
-    board.page = { widgets: await widgets() };
-    board.user = this.#user;
-    board.access = this.#access;
-    this.replaceChildren(board);
+    const boards = (await sources()).map((source) => {
+      const board = document.createElement("app-widgets") as Board;
+      board.setAttribute("board", `explode-${source.key}`);
+      board.page = source.page;
+      if (source.slug) board.slug = source.slug;
+      if (source.docId) board.docId = source.docId;
+      board.user = this.#user;
+      board.access = this.#access;
+      return board;
+    });
+    this.replaceChildren(...boards);
     this.removeAttribute("aria-busy");
   }
 }
