@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
+    "@tailwindcss/node": "^4.3.5",
     "happy-dom": "^21.0.4",
     "qs-esm": "^8.0.2",
     "saastemlycrm-design-system": "git+https://github.com/MahmoodKhalil57/saastemlycrm-design-system.git#v1.17.1"

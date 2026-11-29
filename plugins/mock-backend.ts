@@ -174,20 +174,20 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
 
       configureServer(server) {
         const base = server.config.base;
-        if (process.env.MOCK_EXPLODE_WATCH === "1") {
+        if (process.env.MOCK_EXPLODE_VIEWER === "1") {
+          server.httpServer?.once("listening", () => {
+            const close = openViewer(config.root, path.basename(config.root), (message) =>
+              server.config.logger.info(message, { timestamp: true }),
+            );
+            server.httpServer?.once("close", close);
+          });
+        } else if (process.env.MOCK_EXPLODE_WATCH === "1") {
           watch = explodeWatch(server, {
             frames: explodeFrames,
             dir: explodeCache("dev"),
             log: (message) => server.config.logger.info(message, { timestamp: true }),
           });
           server.httpServer?.once("close", () => void watch?.close());
-          if (process.env.MOCK_EXPLODE_VIEWER === "1")
-            server.httpServer?.once("listening", () => {
-              const close = openViewer(explodeCache("dev"), path.basename(config.root), (message) =>
-                server.config.logger.info(message, { timestamp: true }),
-              );
-              server.httpServer?.once("close", close);
-            });
         }
         const dirs = watched();
         server.watcher.add(dirs);

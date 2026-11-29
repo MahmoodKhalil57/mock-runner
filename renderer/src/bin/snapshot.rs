@@ -25,7 +25,7 @@ fn main() {
         },
     );
     let parsed = started.elapsed();
-    doc.resolve(0.0);
+    let passes = doc.resolve_settled(0.0);
     let resolved = started.elapsed();
     let mut renderer = VelloCpuImageRenderer::new(width, height);
     let mut pixels = Vec::new();
@@ -34,15 +34,77 @@ fn main() {
         &mut pixels,
     );
     let painted = started.elapsed();
+    if let Ok(tag) = std::env::var("DUMP") {
+        use style_traits::ToCss;
+        for (id, node) in doc.tree().iter() {
+            let Some(el) = node.element_data() else {
+                continue;
+            };
+            let wanted = match tag.strip_prefix('#') {
+                Some(id) => el.attr(blitz_dom::LocalName::from("id")) == Some(id),
+                None => &*el.name.local == tag.as_str(),
+            };
+            if !wanted {
+                continue;
+            }
+            let Some(rect) = doc.get_client_bounding_rect(id) else {
+                continue;
+            };
+            let Some(styles) = node.primary_styles() else {
+                continue;
+            };
+            let p = styles.get_position();
+            if let Ok(props) = std::env::var("PROPS") {
+                for prop in props.split(',') {
+                    println!("  {prop}: {}", doc.resolved_style_value(id, prop));
+                }
+            }
+            println!(
+                "{} {:?} cols={} rows={} col={} / {} ct={:?} class={:?}",
+                tag,
+                (rect.x, rect.y, rect.width, rect.height),
+                p.grid_template_columns.to_css_string(),
+                p.grid_template_rows.to_css_string(),
+                p.grid_column_start.to_css_string(),
+                p.grid_column_end.to_css_string(),
+                styles.get_box().get_container_type(),
+                el.attr(blitz_dom::local_name!("class"))
+                    .map(|c| &c[..c.len().min(60)])
+            );
+            for &child in node.children.iter() {
+                let c = &doc.tree()[child];
+                let Some(ce) = c.element_data() else { continue };
+                let Some(r) = doc.get_client_bounding_rect(child) else {
+                    continue;
+                };
+                let Some(cs) = c.primary_styles() else {
+                    continue;
+                };
+                let cp = cs.get_position();
+                println!(
+                    "  {} {:?} col={} / {}",
+                    &*ce.name.local,
+                    (r.x, r.y, r.width, r.height),
+                    cp.grid_column_start.to_css_string(),
+                    cp.grid_column_end.to_css_string()
+                );
+            }
+        }
+    }
     let file = std::fs::File::create(out).unwrap();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&pixels)
+        .unwrap();
     println!(
-        "parsed {:?}, styled and laid out {:?}, painted {:?}",
+        "parsed {:?}, styled and laid out {:?} in {} passes, painted {:?}",
         parsed,
         resolved - parsed,
+        passes,
         painted - resolved
     );
 }

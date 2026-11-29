@@ -1,0 +1,305 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import readline from "node:readline";
+import { installMeasure, type Ask, type Measured } from "../src/render/measure.ts";
+import type { Open, PlacedFrame } from "../src/explode/pages.ts";
+
+const MARK = "\u0001";
+const out = process.stdout.write.bind(process.stdout);
+const send = (message: object) => out(`${MARK}${JSON.stringify(message)}\n`);
+const log = (...parts: unknown[]) => {
+  try {
+    process.stderr.write(`${parts.map(String).join(" ")}\n`);
+  } catch {
+    return;
+  }
+};
+console.log = console.info = console.debug = console.warn = log;
+process.stdout.write = ((chunk: string | Uint8Array) => {
+  log(typeof chunk === "string" ? chunk.trimEnd() : Buffer.from(chunk).toString().trimEnd());
+  return true;
+}) as typeof process.stdout.write;
+process.stderr.on("error", () => undefined);
+
+process.on("unhandledRejection", (reason) => {
+  const text = reason instanceof Error ? reason.message : String(reason);
+  if (!/animation was canceled/i.test(text)) log(`render: unhandled rejection: ${text}`);
+});
+
+const MAX_ROUNDS = 8;
+const QUIET_TURNS = 3;
+const MAX_TURNS = 600;
+
+const { createServer } = await import("vite-plus");
+const server = await createServer({
+  root: process.cwd(),
+  logLevel: "error",
+  server: { middlewareMode: true, hmr: false, ws: false, fs: { strict: false } },
+  appType: "custom",
+  ssr: { resolve: { conditions: ["browser"], externalConditions: ["browser"] } },
+});
+
+GlobalRegistrator.register({
+  url: "http://localhost:5299/",
+  width: 1080,
+  height: 640,
+  settings: { navigation: { disableMainFrameNavigation: true, disableChildFrameNavigation: true } },
+});
+const measure = installMeasure({ width: 1080, height: 640 });
+const define = customElements.define.bind(customElements);
+customElements.define = (name, constructor, options) => {
+  if (!customElements.get(name)) define(name, constructor, options);
+};
+
+const { compile, optimize } = await import("@tailwindcss/node");
+const styles = (await server.environments.ssr.pluginContainer.resolveId("saastemlycrm-design-system/styles.css"))!.id;
+const compiler = await compile(readFileSync(styles, "utf8"), { base: path.dirname(styles), onDependency: () => {} });
+const candidates = new Set<string>();
+const longhands = (css: string) =>
+  css.replace(/(^|[;{\s])container:\s*([^;{}]+?)\s*(;|})/g, (_, lead: string, value: string, end: string) => {
+    const [name, type] = value.split("/").map((v) => v.trim());
+    return `${lead}container-name:${name};${type ? `container-type:${type};` : ""}${end === "}" ? "}" : ""}`;
+  });
+const systemFont = (css: string) => css.replace(/(^|[,:\s])(["']?)Segoe UI\2(?=\s*[,;}])/g, "$1system-ui");
+const cssNow = () => systemFont(longhands(optimize(compiler.build([...candidates]), { minify: false }).code));
+let cssSent = false;
+const shareCss = () => {
+  let grew = false;
+  for (const el of document.querySelectorAll("[class]"))
+    for (const token of (el.getAttribute("class") ?? "").split(/\s+/))
+      if (token && !candidates.has(token)) {
+        candidates.add(token);
+        grew = true;
+      }
+  if (!grew && cssSent) return;
+  cssSent = true;
+  send({ t: "css", css: cssNow() });
+};
+
+type Compose = {
+  frames(): PlacedFrame[];
+  compose(route: string, open?: Open): Promise<HTMLElement>;
+  openSides(open?: Open): Promise<boolean>;
+};
+const entry = path.resolve(import.meta.dirname, "../src/render/compose.ts");
+const load = async () => (await server.ssrLoadModule(entry)) as Compose;
+let composer = await load();
+
+const replies: ((m: Measured) => void)[] = [];
+type Act = { type: "click"; n: number } | { type: "key"; key: string; text: string };
+type Job = { kind: "all" } | { kind: "frame"; frame: PlacedFrame } | { kind: "act"; id: string; act: Act };
+const jobs: Job[] = [];
+let wake: (() => void) | null = null;
+const push = (job: Job) => {
+  jobs.push(job);
+  wake?.();
+};
+
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  if (!line.trim()) return;
+  const message = JSON.parse(line) as { t: string } & Record<string, unknown>;
+  if (message.t === "boxes") replies.shift()?.(message as unknown as Measured);
+  else if (message.t === "click")
+    push({ kind: "act", id: String(message.id), act: { type: "click", n: Number(message.n) } });
+  else if (message.t === "key")
+    push({
+      kind: "act",
+      id: String(message.id),
+      act: {
+        type: "key",
+        key: typeof message.key === "string" ? message.key : "",
+        text: typeof message.text === "string" ? message.text : "",
+      },
+    });
+  else if (message.t === "quit") process.exit(0);
+});
+process.stdin.on("end", () => process.exit(0));
+
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+async function settle() {
+  let mutations = 0;
+  const observer = new MutationObserver((records) => (mutations += records.length));
+  observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  let quiet = 0;
+  for (let turns = 0; quiet < QUIET_TURNS && turns < MAX_TURNS; turns++) {
+    const before = mutations;
+    for (const animation of document.getAnimations?.() ?? []) if (animation.playState === "running") animation.finish();
+    await turn();
+    quiet = mutations === before ? quiet + 1 : 0;
+  }
+  observer.disconnect();
+}
+
+const snapshot = () => `<!doctype html>${document.documentElement.outerHTML}`;
+
+function ask(request: object): Promise<Measured> {
+  return new Promise((resolve) => {
+    replies.push(resolve);
+    send(request);
+  });
+}
+
+async function layoutLoop(frame: PlacedFrame) {
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const t0 = performance.now();
+    measure.number();
+    shareCss();
+    const t1 = performance.now();
+    const before: Ask = measure.ask();
+    const html = snapshot();
+    const t2 = performance.now();
+    const measured = await ask({ t: "measure", w: frame.width, h: frame.height, html, ask: before });
+    const t3 = performance.now();
+    const changed = measure.apply(measured);
+    const fired = measure.deliver();
+    const t4 = performance.now();
+    await settle();
+    if (process.env.RENDER_TIMES)
+      log(
+        `  round ${round}: number+css ${(t1 - t0).toFixed(0)} serialize ${(t2 - t1).toFixed(0)} (${(html.length / 1024).toFixed(0)} KiB) rust ${(t3 - t2).toFixed(0)} apply ${(t4 - t3).toFixed(0)} settle ${(performance.now() - t4).toFixed(0)} changed ${changed} fired ${fired}`,
+      );
+    const after = measure.ask();
+    const asked = after.ids.length !== before.ids.length || after.props.length !== before.props.length;
+    if (!changed && !fired && !asked) return round + 1;
+  }
+  return MAX_ROUNDS;
+}
+
+const acts = new Map<string, Act[]>();
+let frames: PlacedFrame[] = [];
+let live: string | null = null;
+
+function click(n: number) {
+  const el = measure.element(n);
+  if (!el) return false;
+  const box = el.getBoundingClientRect();
+  const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: box.x + 1, clientY: box.y + 1 };
+  el.dispatchEvent(new PointerEvent("pointerdown", at));
+  el.dispatchEvent(new MouseEvent("mousedown", at));
+  if (el instanceof HTMLElement && el.tabIndex >= 0) el.focus();
+  el.dispatchEvent(new PointerEvent("pointerup", at));
+  el.dispatchEvent(new MouseEvent("mouseup", at));
+  if (el instanceof HTMLElement) el.click();
+  else el.dispatchEvent(new MouseEvent("click", at));
+  return true;
+}
+
+const editable = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement =>
+  el instanceof HTMLTextAreaElement ||
+  (el instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit", "reset", "file"].includes(el.type));
+
+function press(key: string, text: string) {
+  const el = document.activeElement ?? document.body;
+  const init = { key, bubbles: true, cancelable: true, composed: true };
+  const allowed = el.dispatchEvent(new KeyboardEvent("keydown", init));
+  if (allowed && editable(el)) {
+    const before = el.value;
+    if (key === "Backspace") el.value = before.slice(0, -1);
+    else if (text && key !== "Enter") el.value = before + text;
+    if (el.value !== before)
+      el.dispatchEvent(
+        new InputEvent("input", {
+          bubbles: true,
+          composed: true,
+          data: text || null,
+          inputType: key === "Backspace" ? "deleteContentBackward" : "insertText",
+        }),
+      );
+    if (key === "Enter" && el instanceof HTMLInputElement) el.form?.requestSubmit();
+  }
+  el.dispatchEvent(new KeyboardEvent("keyup", init));
+}
+
+function perform(act: Act) {
+  if (act.type === "click") return click(act.n);
+  press(act.key, act.text);
+  return true;
+}
+
+async function draw(frame: PlacedFrame) {
+  const started = performance.now();
+  Object.assign(measure.viewport, { width: frame.width, height: frame.height });
+  (window as unknown as { happyDOM: { setViewport(size: object): void } }).happyDOM.setViewport({
+    width: frame.width,
+    height: frame.height,
+  });
+  measure.reset();
+  await composer.compose(frame.route, frame.open);
+  const composed = performance.now();
+  await settle();
+  if (process.env.RENDER_TIMES)
+    log(`  compose ${(composed - started).toFixed(0)} settle ${(performance.now() - composed).toFixed(0)}`);
+  let rounds = await layoutLoop(frame);
+  if (await composer.openSides(frame.open)) {
+    await settle();
+    rounds += await layoutLoop(frame);
+  }
+  for (const act of acts.get(frame.id) ?? []) {
+    perform(act);
+    await settle();
+    rounds += await layoutLoop(frame);
+  }
+  live = frame.id;
+  send({ t: "frame", id: frame.id, w: frame.width, h: frame.height, html: snapshot() });
+  if (process.env.RENDER_DUMP) {
+    const { writeFileSync } = await import("node:fs");
+    const css = cssNow();
+    writeFileSync(
+      path.join(process.env.RENDER_DUMP, `${frame.id}.html`),
+      snapshot().replace(/<head[^>]*>/, (head) => `${head}<style>${css}</style>`),
+    );
+  }
+  log(`render: ${frame.id} in ${(performance.now() - started).toFixed(0)} ms, ${rounds} layout rounds`);
+}
+
+async function run(job: Job) {
+  if (job.kind === "all") {
+    const only = process.env.RENDER_FRAMES?.split(",").filter(Boolean);
+    frames = composer.frames().filter((f) => !only || only.includes(f.id));
+    send({ t: "frames", frames });
+    jobs.splice(0, jobs.length, ...jobs.filter((j) => j.kind === "act"));
+    for (const frame of frames) jobs.push({ kind: "frame", frame });
+    return;
+  }
+  if (job.kind === "frame") return draw(job.frame);
+  const frame = frames.find((f) => f.id === job.id);
+  if (!frame) return;
+  if (live !== frame.id) await draw(frame);
+  if (job.act.type === "click" && !measure.element(job.act.n)) return;
+  acts.set(frame.id, [...(acts.get(frame.id) ?? []), job.act]);
+  perform(job.act);
+  await settle();
+  await layoutLoop(frame);
+  send({ t: "frame", id: frame.id, w: frame.width, h: frame.height, html: snapshot() });
+}
+
+const OWN = /[\\/](node_modules|saastemlycrm-design-system)[\\/]/;
+const project = path.resolve(process.cwd());
+server.watcher.on("change", (file) => {
+  const changed = path.resolve(file);
+  if (OWN.test(changed) || !changed.startsWith(project + path.sep)) return;
+  const graph = server.environments.ssr.moduleGraph;
+  for (const mod of graph.idToModuleMap.values()) if (!OWN.test(mod.id ?? "")) graph.invalidateModule(mod);
+  acts.clear();
+  push({ kind: "all" });
+  log(`render: ${path.relative(process.cwd(), file)} changed, recomposing`);
+});
+
+push({ kind: "all" });
+for (;;) {
+  const job = jobs.shift();
+  if (!job) {
+    await new Promise<void>((resolve) => (wake = resolve));
+    wake = null;
+    continue;
+  }
+  if (job.kind === "all") composer = await load();
+  try {
+    await run(job);
+  } catch (e) {
+    const problem = e instanceof Error ? e : new Error(String(e));
+    log(`render: ${job.kind === "frame" ? job.frame.id : job.kind} failed: ${problem.stack ?? problem.message}`);
+    send({ t: "error", id: job.kind === "frame" ? job.frame.id : null, message: problem.message });
+  }
+}
