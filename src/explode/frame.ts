@@ -29,7 +29,7 @@ const people = (seedsFromGlob(seedModules).collections[userSlug] ?? []).filter(
 const params = new URLSearchParams(location.search);
 const wanted = params.get("as")?.toLowerCase();
 const asked = params.get("open");
-const open = asked === "nav" || asked === "both" ? asked : null;
+const open = asked === "nav" || asked === "aside" || asked === "both" ? asked : null;
 const person =
   people.find((u) => wanted && (String(u.id).toLowerCase() === wanted || u.email.toLowerCase() === wanted)) ??
   people[0];
@@ -108,8 +108,8 @@ async function opened() {
     shell = document.querySelector<Shell>("ui-app-shell");
   }
   await shell.updateComplete;
-  await shell.toggleNav(true);
-  if (open === "both") await shell.toggleAside(true);
+  if (open !== "aside") await shell.toggleNav(true);
+  if (open !== "nav") await shell.toggleAside(true);
 }
 
 const opening = opened();

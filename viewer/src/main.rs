@@ -197,7 +197,7 @@ impl Viewer {
 
     fn fit(&mut self, width: f32, height: f32, view_w: f32, view_h: f32) {
         let pad = 48.0;
-        let top = 64.0;
+        let top = 96.0;
         let zoom =
             ((view_w - pad * 2.0) / width.max(1.0)).min((view_h - top - pad) / height.max(1.0));
         self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
