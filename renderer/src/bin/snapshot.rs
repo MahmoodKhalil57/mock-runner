@@ -34,6 +34,19 @@ fn main() {
         &mut pixels,
     );
     let painted = started.elapsed();
+    if let Ok(path) = std::env::var("BOXES") {
+        let mut rows = Vec::new();
+        for (id, node) in doc.tree().iter() {
+            let Some(n) = node.attr(blitz_dom::LocalName::from("data-n")) else {
+                continue;
+            };
+            let Some(r) = doc.get_client_bounding_rect(id) else {
+                continue;
+            };
+            rows.push(format!("[{n},{},{},{},{}]", r.x, r.y, r.width, r.height));
+        }
+        std::fs::write(path, format!("[{}]", rows.join(","))).unwrap();
+    }
     if let Ok(tag) = std::env::var("DUMP") {
         use style_traits::ToCss;
         for (id, node) in doc.tree().iter() {
@@ -42,7 +55,9 @@ fn main() {
             };
             let wanted = match tag.strip_prefix('#') {
                 Some(id) => el.attr(blitz_dom::LocalName::from("id")) == Some(id),
-                None if tag == "probe" => el.attr(blitz_dom::LocalName::from("data-probe")).is_some(),
+                None if tag == "probe" => {
+                    el.attr(blitz_dom::LocalName::from("data-probe")).is_some()
+                }
                 None => &*el.name.local == tag.as_str(),
             };
             if !wanted {

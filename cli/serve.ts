@@ -63,7 +63,7 @@ const longhands = (css: string) =>
     const [name, type] = value.split("/").map((v) => v.trim());
     return `${lead}container-name:${name};${type ? `container-type:${type};` : ""}${end === "}" ? "}" : ""}`;
   });
-const systemFont = (css: string) => css.replace(/(^|[,:\s])(["']?)Segoe UI\2(?=\s*[,;}])/g, "$1system-ui");
+const systemFont = (css: string) => css.replace(/(^|[,:\s])(["']?)Segoe UI\2(?=\s*[,;}])/g, '$1"Segoe UI"');
 const UA = `@layer render-ua {
   [popover] {
     position: fixed;
@@ -82,12 +82,33 @@ const UA = `@layer render-ua {
     inset: 0;
     background: rgba(0, 0, 0, 0.1);
   }
+  select {
+    display: inline-grid;
+    align-items: center;
+  }
+  select > option[selected],
+  select > optgroup > option[selected] {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    color: inherit !important;
+    font: inherit !important;
+    white-space: nowrap !important;
+  }
 }
 `;
 const backdrops = (css: string) =>
   css.replace(/(^|[\s,{(])::backdrop/g, "$1[data-backdrop]").replaceAll("::backdrop", " + [data-backdrop]");
+const placeholders = (css: string) =>
+  css
+    .replace(/(^|[\s,{(>+~])::placeholder/g, "$1[data-placeholder-shown]")
+    .replaceAll("::placeholder", "[data-placeholder-shown]")
+    .replaceAll(":placeholder-shown", "[data-placeholder-shown]");
 const cssNow = () =>
-  UA + backdrops(systemFont(longhands(optimize(compiler.build([...candidates]), { minify: false }).code)));
+  UA +
+  placeholders(backdrops(systemFont(longhands(optimize(compiler.build([...candidates]), { minify: false }).code))));
 let cssSent = false;
 const shareCss = () => {
   let grew = false;
@@ -183,9 +204,45 @@ function inherited(el: Element) {
   return vars.replaceAll('"', "&quot;");
 }
 
+function freezeAnimations() {
+  for (const animation of document.querySelectorAll("animate, set, animateTransform, animateColor")) {
+    const target = animation.parentElement;
+    const name = animation.getAttribute("attributeName");
+    const values = animation
+      .getAttribute("values")
+      ?.split(";")
+      .map((v) => v.trim());
+    const end = animation.getAttribute("to") ?? values?.[values.length - 1];
+    if (target && name && end !== undefined && animation.getAttribute("fill") === "freeze")
+      target.setAttribute(name, end);
+    animation.remove();
+  }
+}
+
+function showPlaceholders() {
+  const shown = [
+    ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[placeholder], textarea[placeholder]"),
+  ].filter((el) => !el.value);
+  for (const el of shown) {
+    el.setAttribute("data-placeholder-shown", "");
+    if (el instanceof HTMLTextAreaElement) el.textContent = el.placeholder;
+    else el.setAttribute("value", el.placeholder);
+  }
+  return () => {
+    for (const el of shown) {
+      el.removeAttribute("data-placeholder-shown");
+      if (el instanceof HTMLTextAreaElement) el.textContent = "";
+      else el.setAttribute("value", "");
+    }
+  };
+}
+
 function snapshot() {
+  freezeAnimations();
   syncForms();
+  const hidePlaceholders = showPlaceholders();
   let html = `<!doctype html>${document.documentElement.outerHTML}`;
+  hidePlaceholders();
   let hoisted = "";
   for (const el of document.querySelectorAll(TOP_LAYER)) {
     if (el.parentElement?.closest(TOP_LAYER)) continue;

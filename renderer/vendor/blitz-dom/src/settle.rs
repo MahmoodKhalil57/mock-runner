@@ -5,7 +5,32 @@ use style::values::computed::{GridLine, GridTemplateComponent, TrackSize};
 use style::values::generics::grid::{RepeatCount, TrackListValue};
 use style::values::generics::length::GenericLengthPercentageOrNormal as Gap;
 use style::values::specified::box_::ContainerType;
+use style::values::computed::Size;
+use style::values::computed::length::MaxSize;
 use style_traits::ToCss;
+use taffy::{AvailableSpace, LayoutInput, LayoutPartialTree, Line, RequestedAxis, RunMode, SizingMode};
+
+#[derive(Clone, Copy)]
+enum Intrinsic {
+    Min,
+    Max,
+}
+
+fn min_keyword(size: &Size) -> Option<Intrinsic> {
+    match size {
+        Size::MinContent => Some(Intrinsic::Min),
+        Size::MaxContent | Size::FitContent => Some(Intrinsic::Max),
+        _ => None,
+    }
+}
+
+fn max_keyword(size: &MaxSize) -> Option<Intrinsic> {
+    match size {
+        MaxSize::MinContent => Some(Intrinsic::Min),
+        MaxSize::MaxContent | MaxSize::FitContent => Some(Intrinsic::Max),
+        _ => None,
+    }
+}
 
 type Sizes = Vec<(NodeId, u32, u32)>;
 
@@ -17,7 +42,7 @@ impl BaseDocument {
         let mut used: Option<Sizes> = None;
         for pass in 1..=MAX_PASSES {
             let sizes = self.container_sizes();
-            let fixed = self.fix_subgrids();
+            let fixed = self.fix_subgrids() | self.fix_intrinsic_sizes() | self.fix_ellipsis();
             if !fixed && (sizes.is_empty() || used.as_ref() == Some(&sizes)) {
                 return pass;
             }
@@ -60,6 +85,132 @@ impl BaseDocument {
             at = node.parent;
         }
         None
+    }
+
+    /// Taffy has no sizing keywords in `min-width` and `max-width`, so Blitz reads them as `auto`.
+    /// Measure the element's min- or max-content width and write it back as pixels.
+    fn fix_intrinsic_sizes(&mut self) -> bool {
+        let mut wanted: Vec<(NodeId, &'static str, Intrinsic)> = Vec::new();
+        for (id, node) in self.nodes.iter() {
+            let Some(styles) = node.primary_styles() else {
+                continue;
+            };
+            let position = styles.get_position();
+            if let Some(kind) = min_keyword(&position.min_width) {
+                wanted.push((id, "min-width", kind));
+            }
+            if let Some(kind) = max_keyword(&position.max_width) {
+                wanted.push((id, "max-width", kind));
+            }
+        }
+        if wanted.is_empty() {
+            return false;
+        }
+        let widths: Vec<(NodeId, &'static str, f32)> = {
+            let mut state = crate::LayoutPassState::new(self);
+            wanted
+                .into_iter()
+                .map(|(id, property, kind)| {
+                    let space = match kind {
+                        Intrinsic::Min => AvailableSpace::MinContent,
+                        Intrinsic::Max => AvailableSpace::MaxContent,
+                    };
+                    let output = state.compute_child_layout(
+                        crate::taffy_node_id(id),
+                        LayoutInput {
+                            run_mode: RunMode::ComputeSize,
+                            sizing_mode: SizingMode::ContentSize,
+                            axis: RequestedAxis::Horizontal,
+                            known_dimensions: taffy::Size::NONE,
+                            known_dimensions_are_definite: taffy::Size { width: true, height: true },
+                            parent_size: taffy::Size::NONE,
+                            available_space: taffy::Size { width: space, height: AvailableSpace::MaxContent },
+                            vertical_margins_are_collapsible: Line::FALSE,
+                        },
+                    );
+                    (id, property, output.size.width)
+                })
+                .collect()
+        };
+        for (id, property, width) in widths {
+            self.set_style_property(id, property, &format!("{width}px"));
+        }
+        true
+    }
+
+    /// Blitz does not draw `text-overflow: ellipsis`. For a clipped box whose single text node
+    /// overflows its line, cut the text after the last cluster that fits beside an ellipsis.
+    fn fix_ellipsis(&mut self) -> bool {
+        use style::values::computed::Overflow;
+        use style::values::specified::text::TextOverflowSide;
+        const ELLIPSIS: char = '\u{2026}';
+        const ELLIPSIS_EM: f32 = 0.72;
+        let mut cuts: Vec<(NodeId, String)> = Vec::new();
+        for (_, node) in self.nodes.iter() {
+            let Some(styles) = node.primary_styles() else {
+                continue;
+            };
+            if !matches!(styles.get_text().text_overflow.second, TextOverflowSide::Ellipsis)
+                || styles.get_box().overflow_x == Overflow::Visible
+            {
+                continue;
+            }
+            let Some(text_layout) = node.element_data().and_then(|el| el.inline_layout_data.as_ref()) else {
+                continue;
+            };
+            let mut texts = Vec::new();
+            let mut stack: Vec<NodeId> = node.children.iter().copied().collect();
+            while let Some(child) = stack.pop() {
+                let child_node = &self.nodes[child];
+                if child_node.is_text_node() {
+                    if !child_node.text_content().trim().is_empty() {
+                        texts.push(child);
+                    }
+                } else {
+                    stack.extend(child_node.children.iter().copied());
+                }
+            }
+            let [text_node] = texts[..] else {
+                continue;
+            };
+            let layout = node.unrounded_layout();
+            let available = layout.size.width
+                - layout.padding.left
+                - layout.padding.right
+                - layout.border.left
+                - layout.border.right;
+            if text_layout.layout.width() <= available + 0.5 || text_layout.text.ends_with(ELLIPSIS) {
+                continue;
+            }
+            let font_size = styles.get_font().font_size.computed_size().px();
+            let room = available - font_size * ELLIPSIS_EM;
+            let mut x = 0.0;
+            let mut cut = 0;
+            'lines: for line in text_layout.layout.lines() {
+                for item in line.items() {
+                    let parley::PositionedLayoutItem::GlyphRun(run) = item else {
+                        continue;
+                    };
+                    for cluster in run.run().clusters() {
+                        if x + cluster.advance() > room {
+                            break 'lines;
+                        }
+                        x += cluster.advance();
+                        cut = cluster.text_range().end;
+                    }
+                }
+                break;
+            }
+            let Some(kept) = text_layout.text.get(..cut) else {
+                continue;
+            };
+            cuts.push((text_node, format!("{}{ELLIPSIS}", kept.trim_end())));
+        }
+        let changed = !cuts.is_empty();
+        for (text_node, text) in cuts {
+            self.mutate().set_node_text(text_node, &text);
+        }
+        changed
     }
 
     fn fix_subgrids(&mut self) -> bool {

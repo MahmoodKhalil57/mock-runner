@@ -100,6 +100,48 @@ pub(crate) fn query_font_family(input: &stylo::SingleFontFamily) -> parley::Quer
     }
 }
 
+/// Windows ships Segoe UI's Light, Semilight, Semibold and Black faces as families of their own,
+/// which a weight request on "Segoe UI" never reaches here, while browsers match them. The variable
+/// Segoe UI holds every weight of the same design, so it stands in for the weights between
+/// Regular and Bold and beyond.
+#[cfg(target_os = "windows")]
+fn weighted_siblings(
+    family: &stylo::SingleFontFamily,
+    weight: f32,
+) -> Option<parley::FontFamilyName<'static>> {
+    let segoe = match family {
+        stylo::SingleFontFamily::FamilyName(name) => name.name.as_str().eq_ignore_ascii_case("Segoe UI"),
+        stylo::SingleFontFamily::Generic(stylo::GenericFontFamily::SystemUi) => true,
+        _ => false,
+    };
+    let static_face = (350.0..500.0).contains(&weight) || (650.0..850.0).contains(&weight);
+    (segoe && !static_face).then(|| parley::FontFamilyName::Named(Cow::Borrowed("Segoe UI Variable Text")))
+}
+
+/// Chrome on Windows draws Segoe UI at 500 with its Semibold face, like 600.
+#[cfg(target_os = "windows")]
+fn segoe_semibold(families: &[stylo::SingleFontFamily], weight: f32) -> bool {
+    (500.0..650.0).contains(&weight)
+        && families.first().is_some_and(|family| match family {
+            stylo::SingleFontFamily::FamilyName(name) => name.name.as_str().eq_ignore_ascii_case("Segoe UI"),
+            stylo::SingleFontFamily::Generic(stylo::GenericFontFamily::SystemUi) => true,
+            _ => false,
+        } || families.iter().take(3).any(|family| matches!(family, stylo::SingleFontFamily::FamilyName(name) if name.name.as_str().eq_ignore_ascii_case("Segoe UI"))))
+}
+
+#[cfg(not(target_os = "windows"))]
+fn segoe_semibold(_families: &[stylo::SingleFontFamily], _weight: f32) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "windows"))]
+fn weighted_siblings(
+    _family: &stylo::SingleFontFamily,
+    _weight: f32,
+) -> Option<parley::FontFamilyName<'static>> {
+    None
+}
+
 pub(crate) fn font_weight(input: stylo::FontWeight) -> parley::FontWeight {
     parley::FontWeight::new(input.value())
 }
@@ -467,6 +509,11 @@ pub(crate) fn style(
 
     // Convert Bold/Italic
     let font_weight = self::font_weight(font_styles.font_weight);
+    let font_weight = if segoe_semibold(&font_styles.font_family.families.list, font_weight.value()) {
+        parley::FontWeight::new(600.0)
+    } else {
+        font_weight
+    };
     let font_style = self::font_style(font_styles.font_style);
     let font_width = self::font_width(font_styles.font_width);
     let font_variations = self::font_variations(font_styles, font_size);
@@ -478,7 +525,8 @@ pub(crate) fn style(
         .families
         .list
         .iter()
-        .map(|family| match family {
+        .flat_map(|family| weighted_siblings(family, font_weight.value()))
+        .chain(font_styles.font_family.families.list.iter().map(|family| match family {
             stylo::SingleFontFamily::FamilyName(name) => {
                 'ret: {
                     let name = name.name.as_str();
@@ -503,7 +551,7 @@ pub(crate) fn style(
             stylo::SingleFontFamily::Generic(generic) => {
                 parley::FontFamilyName::Generic(self::generic_font_family(*generic))
             }
-        })
+        }))
         .collect();
     families.extend(
         self::fallback_font_family(&font_styles.font_family.families)

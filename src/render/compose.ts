@@ -3,14 +3,22 @@ import backendConfig, { seedModules, views } from "virtual:mock-backend";
 import { ViewApi } from "saastemlycrm-design-system/payload";
 import { dashboardOf } from "saastemlycrm-design-system/src/app/index.ts";
 import { API_ROUTE, DASHBOARD_ROUTE, setReauth, api } from "saastemlycrm-design-system/src/lib/api/client.ts";
-import { localizeConfig } from "saastemlycrm-design-system/src/lib/i18n/index.ts";
+import { dir, locale, localizeConfig } from "saastemlycrm-design-system/src/lib/i18n/index.ts";
 import { memoryPlace } from "saastemlycrm-design-system/src/lib/dashboard/address.ts";
 import { resetSite } from "saastemlycrm-design-system/src/app/site.ts";
 import { Engine } from "../mock/runtime/engine.ts";
 import { RestApi } from "../mock/runtime/rest.ts";
 import { MemoryStore } from "../mock/runtime/store.ts";
 import { seedsFromGlob } from "../mock/runtime/seed.ts";
-import { BLANK_ROUTE, defaultFrames, layout, paneFrames, type Open, type PlacedFrame } from "../explode/pages.ts";
+import {
+  BLANK_ROUTE,
+  defaultFrames,
+  layout,
+  paneFrames,
+  type ExplodeFrame,
+  type Open,
+  type PlacedFrame,
+} from "../explode/pages.ts";
 import { defineBlank, overlayFrames, routesOf, sourcesOf, type Project, type Source } from "./boards.ts";
 
 type Doc = Record<string, unknown> & { id: string };
@@ -73,8 +81,28 @@ const routed: typeof fetch = (input, init) => {
 globalThis.fetch = routed;
 window.fetch = routed;
 
+const extraFrames = (): ExplodeFrame[] =>
+  (process.env.RENDER_EXTRA ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((spec) => {
+      const [route = "/", size = "1080x640", open] = spec.split("@");
+      const [width, height] = size.split("x").map(Number) as [number, number];
+      return {
+        id: `extra-${route.replace(/[^a-z0-9]+/gi, "-")}-${size}${open ? `-${open}` : ""}`,
+        route,
+        width,
+        height,
+        ...(open ? { open: open as Open } : {}),
+        group: "Extra",
+        row: "extra",
+        title: route,
+      };
+    });
+
 export function frames(): PlacedFrame[] {
   return layout([
+    ...extraFrames(),
     ...defaultFrames(),
     ...overlayFrames(project, firstId, BLANK_ROUTE),
     ...paneFrames(routesOf(project, firstId, BLANK_ROUTE)),
@@ -92,6 +120,8 @@ export async function compose(route: string, open?: Open) {
   widgets = open === "widgets" ? sourcesOf(project, firstId, BLANK_ROUTE) : null;
   const place = memoryPlace();
   place.go(`${DASHBOARD_ROUTE}${route === "/" ? "/" : route}`, true);
+  document.documentElement.lang = locale();
+  document.documentElement.dir = dir();
   const dashboard = dashboardOf({ config: blank, seedUsers: people, autoSignIn: person, place });
   await import("saastemlycrm-design-system/src/components/shell/app.ts");
   for (const s of document.head.querySelectorAll("style[data-render]")) s.remove();

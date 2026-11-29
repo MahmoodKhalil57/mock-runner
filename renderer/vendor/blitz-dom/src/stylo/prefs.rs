@@ -11,6 +11,7 @@ pub(crate) fn init_stylo_prefs() {
         style_config::set_pref!("layout.css.columns.enabled", true);
         style_config::set_pref!("layout.css.container-queries.enabled", true);
         style_config::set_pref!("layout.css.grid-template-subgrid-value.enabled", true);
+        style_config::set_pref!("layout.css.has-selector.enabled", true);
         style_config::set_pref!("layout.css.basic-shape-shape.enabled", true);
         style_config::set_pref!("layout.css.tree-counting-functions.enabled", true);
         style_config::set_pref!("layout.css.progress-function.enabled", true);

@@ -654,6 +654,14 @@ fn collect_table_cells(
             // floor on their tracks.
             if is_fixed {
                 style.min_size.width = style_helpers::length(0.0);
+            } else {
+                // The auto table layout algorithm floors every column at its cells' min-content
+                // widths, whatever the cells' `min-width`, `max-width` or `overflow`. The cells are grid items
+                // here, where either would drop that floor, so size the tracks as if both were
+                // unset. Painting still clips the cell's content from its computed style.
+                style.min_size.width = style_helpers::auto();
+                style.max_size.width = style_helpers::auto();
+                style.overflow = taffy::Point { x: taffy::Overflow::Visible, y: taffy::Overflow::Visible };
             }
 
             // Column widths from `<col>` elements take precedence over cell widths
