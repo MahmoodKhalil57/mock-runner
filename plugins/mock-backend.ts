@@ -11,6 +11,7 @@ import {
   boundsOf,
   defaultFrames,
   framesOf,
+  paneFrames,
   layout,
   type CheckpointManifest,
   type ExplodeFrame,
@@ -116,12 +117,14 @@ export default function mockBackend(options: MockBackendOptions = {}): Plugin[] 
     seed: abs(options.seed ?? "./lib/seed.ts"),
   });
   const modules = backendModule(paths, network);
-  const explodeFrames = (): PlacedFrame[] => {
+  const explodeFrames = (pages: string[] = []): PlacedFrame[] => {
     const routes = (process.env.MOCK_EXPLODE_ROUTES ?? "")
       .split(",")
       .map((r) => r.trim())
       .filter((r) => r.startsWith("/"));
-    return layout(routes.length ? framesOf(routes) : (options.explode?.frames ?? defaultFrames()));
+    return layout(
+      routes.length ? framesOf(routes) : [...(options.explode?.frames ?? defaultFrames()), ...paneFrames(pages)],
+    );
   };
   const explodeCache = (kind: string) => path.join(config.cacheDir, "mock-runner-explode", kind);
   let watch: ExplodeWatch | null = null;

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { ViteDevServer } from "vite-plus";
+import type { Page } from "playwright";
 import {
+  BLANK_ROUTE,
   CHECKPOINTS_MANIFEST,
   CHECKPOINTS_PATH,
   EMBEDDED_SVG_FILE,
@@ -46,13 +48,14 @@ const NAVIGATED = /context was destroyed|navigat|interrupted/i;
 
 export function explodeWatch(
   server: ViteDevServer,
-  options: { frames: () => PlacedFrame[]; dir: string; log: (message: string) => void },
+  options: { frames: (pages: string[]) => PlacedFrame[]; dir: string; log: (message: string) => void },
 ): ExplodeWatch {
   const { dir, log } = options;
   const base = server.config.base;
   const shotsDir = path.join(dir, CHECKPOINTS_PATH);
   const store = new ShotStore(shotsDir);
   let warms: Warm[] = [];
+  let current: string[] = [];
   let pool: ContextPool | null = null;
   let url = (route: string, as?: string, open?: Open) => `${route}${as ?? ""}${open ?? ""}`;
   let closed = false;
@@ -87,6 +90,7 @@ export function explodeWatch(
     const { page } = warm.app;
     for (let attempt = 0; generation === epoch; attempt++) {
       try {
+        if (!warm.frames.length) return;
         if (reload) {
           await page.goto(url(warm.frames[0]!.route, warm.app.as, warm.app.open), { waitUntil: "load" });
           marks.loaded = Math.max(marks.loaded, performance.now());
@@ -104,16 +108,38 @@ export function explodeWatch(
     }
   }
 
+  const keyOf = (k: { scheme: string; as?: string; open?: string }) => `${k.scheme}|${k.as ?? ""}|${k.open ?? ""}`;
+
+  async function pagesFrom(page: Page): Promise<string[]> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await page.waitForFunction(() => !!window.explode, undefined, { polling: "raf" });
+        return await page.evaluate(() => window.explode!.routes());
+      } catch (e) {
+        if (!NAVIGATED.test((e as Error).message) || attempt >= 3) throw e;
+      }
+    }
+  }
+
+  function assign(frames: PlacedFrame[]) {
+    const groups = new Map(appsOf(frames).map((g) => [keyOf(g), g.frames]));
+    for (const warm of warms) warm.frames = groups.get(keyOf(warm.app)) ?? [];
+  }
+
   async function refresh() {
     const since = changedAt || performance.now();
     changedAt = 0;
     const generation = epoch;
     store.restart();
+    const pages = warms[0] ? await pagesFrom(warms[0].app.page).catch(() => current) : current;
+    current = pages;
+    const frames = options.frames(pages);
+    assign(frames);
     const marks = { loaded: since, settled: since };
     await drain(warms, consumersFor(), (warm) => capture(warm, generation, true, marks));
     if (generation !== epoch) return;
     await publish(
-      options.frames(),
+      frames,
       since,
       `reloaded ${seconds(marks.loaded - since)} s, settled ${seconds(marks.settled - since)} s, `,
     );
@@ -135,10 +161,14 @@ export function explodeWatch(
     const address = server.httpServer?.address();
     const port = typeof address === "object" && address ? address.port : server.config.server.port;
     url = frameUrl(`http://localhost:${port}`, base);
-    const frames = options.frames();
     await store.open(await readManifest(path.join(dir, CHECKPOINTS_MANIFEST)));
+    pool = new ContextPool(await launchPool(consumersFor()), Date.now());
+    const scout = await (await pool.get(0)).newPage();
+    await scout.goto(url(BLANK_ROUTE), { waitUntil: "load" });
+    current = await pagesFrom(scout);
+    await scout.close();
+    const frames = options.frames(current);
     const keys = appsOf(frames);
-    pool = new ContextPool(await launchPool(Math.min(keys.length, consumersFor())), Date.now());
     const booted: Warm[] = [];
     await drain(
       keys.map((key, i) => ({ key, i })),

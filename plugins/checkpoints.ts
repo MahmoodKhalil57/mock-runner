@@ -153,7 +153,7 @@ export function appsOf(frames: PlacedFrame[], shards = 1): (AppKey & { frames: P
   const groups = new Map<string, AppKey & { frames: PlacedFrame[] }>();
   for (const frame of frames)
     for (const scheme of SCHEMES) {
-      const key = `${frame.width}x${frame.height}|${scheme}|${frame.as ?? ""}|${frame.open ?? ""}`;
+      const key = `${scheme}|${frame.as ?? ""}|${frame.open ?? ""}`;
       const group = groups.get(key) ?? {
         width: frame.width,
         height: frame.height,
@@ -373,10 +373,27 @@ export class ShotStore {
 }
 
 export async function shoot(app: App, frame: PlacedFrame, store: ShotStore) {
-  const key = await app.page.waitForFunction((route) => window.explode?.shot(route), frame.route, {
-    timeout: SETTLE_TIMEOUT,
-    polling: "raf",
-  });
+  if (app.width !== frame.width || app.height !== frame.height) {
+    await app.page.setViewportSize({ width: frame.width, height: frame.height });
+    await app.cdp.send("Emulation.setDeviceMetricsOverride", {
+      width: frame.width,
+      height: frame.height,
+      deviceScaleFactor: SCALE,
+      mobile: false,
+    });
+    app.width = frame.width;
+    app.height = frame.height;
+  }
+  const key = await app.page
+    .waitForFunction((route) => window.explode?.shot(route), frame.route, {
+      timeout: SETTLE_TIMEOUT,
+      polling: "raf",
+    })
+    .catch((e: unknown) => {
+      throw new Error(
+        `mock-runner: the explode frame "${frame.label}" (${app.scheme}) never settled: ${(e as Error).message}`,
+      );
+    });
   const render = (await key.jsonValue()) as string;
   await key.dispose();
   if (store.reuse(frame, app.scheme, render === OPAQUE ? null : render)) return;

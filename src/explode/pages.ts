@@ -16,7 +16,7 @@ export const SIZES = [
   { width: 741, height: 640 },
   { width: 742, height: 640 },
 ];
-export type Open = "nav" | "aside" | "both" | "none" | "page";
+export type Open = "nav" | "aside" | "both" | "none" | "page" | "widgets";
 export const OPEN_FRAMES: { width: number; height: number; open: Open }[] = [
   { width: 636, height: 640, open: "nav" },
   { width: 741, height: 640, open: "nav" },
@@ -32,6 +32,11 @@ export const PAGE_FRAMES = [267, 318, 370, 529, 530, 635, 636].map((width) => ({
   height: 546,
   open: "page" as const,
 }));
+export const WIDGET_FRAMES = [
+  { width: 267, height: 6840, open: "widgets" as const },
+  { width: 636, height: 6840, open: "widgets" as const },
+];
+export const PANES = [267, 530, 974].map((width) => ({ width, height: 546, open: "page" as const }));
 export const FRAME_GAP = 80;
 export const GROUP_GAP = 160;
 export const ROW_GAP = 120;
@@ -102,7 +107,12 @@ export function framesOf(
   );
 }
 
-export const defaultFrames = () => framesOf([BLANK_ROUTE], [...SIZES, ...OPEN_FRAMES, ...PAGE_FRAMES]);
+export const defaultFrames = () => [
+  ...framesOf([BLANK_ROUTE], [...SIZES, ...OPEN_FRAMES, ...PAGE_FRAMES]),
+  ...framesOf([BLANK_ROUTE], WIDGET_FRAMES),
+];
+
+export const paneFrames = (routes: string[]) => framesOf(routes, PANES);
 
 const OPENED: Record<Open, string> = {
   nav: "left sidebar open",
@@ -110,9 +120,17 @@ const OPENED: Record<Open, string> = {
   both: "both sidebars open",
   none: "both sidebars closed",
   page: "",
+  widgets: "",
 };
 
-const groupOf = (frame: ExplodeFrame) => (frame.open === "page" ? "Pages" : "Shell");
+const groupOf = (frame: ExplodeFrame) =>
+  frame.open === "widgets"
+    ? "Widgets"
+    : frame.open !== "page"
+      ? "Shell"
+      : frame.route === BLANK_ROUTE
+        ? "Pages"
+        : "All pages";
 
 const rowOf = (frame: ExplodeFrame) =>
   frame.open === "aside" ? "aside" : frame.open === "nav" || frame.open === "both" ? "nav" : "";
@@ -188,6 +206,7 @@ declare global {
       go(route: string): Promise<void>;
       settle(): Promise<true>;
       shot(route: string): Promise<string>;
+      routes(): Promise<string[]>;
     };
   }
 }

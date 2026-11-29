@@ -185,6 +185,13 @@ impl Viewer {
     fn apply(&mut self, result: Result<Loaded, String>, cx: &mut Context<Self>) {
         match result {
             Ok(loaded) => {
+                let resized = self.loaded.as_ref().is_none_or(|l| {
+                    (l.manifest.width, l.manifest.height)
+                        != (loaded.manifest.width, loaded.manifest.height)
+                });
+                if resized && !self.moved {
+                    self.fit_pending = true;
+                }
                 self.problem = None;
                 self.loaded = Some(loaded);
             }
