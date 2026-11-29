@@ -25,3 +25,5 @@ dist-ssr
 !.vscode/extensions.json
 
 /viewer/target
+
+/renderer/target
