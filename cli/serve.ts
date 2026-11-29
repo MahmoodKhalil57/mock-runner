@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { installMeasure, type Ask, type Measured } from "../src/render/measure.ts";
@@ -58,6 +58,8 @@ const { compile, optimize } = await import("@tailwindcss/node");
 const styles = (await server.environments.ssr.pluginContainer.resolveId("saastemlycrm-design-system/styles.css"))!.id;
 const compiler = await compile(readFileSync(styles, "utf8"), { base: path.dirname(styles), onDependency: () => {} });
 const candidates = new Set<string>();
+const pageHtml = readFileSync(path.resolve(path.dirname(styles), "../vite/page.html"), "utf8");
+const glassFilters = pageHtml.slice(pageHtml.indexOf("<svg"), pageHtml.indexOf("</svg>") + "</svg>".length);
 const longhands = (css: string) =>
   css.replace(/(^|[;{\s])container:\s*([^;{}]+?)\s*(;|})/g, (_, lead: string, value: string, end: string) => {
     const [name, type] = value.split("/").map((v) => v.trim());
@@ -237,11 +239,56 @@ function showPlaceholders() {
   };
 }
 
+const WAVES_BASE = 0.62;
+
+function wavesBackground(waves: Element, width: number, height: number) {
+  const number = (name: string, fallback: number) => {
+    const value = Number(waves.getAttribute(name));
+    return Number.isFinite(value) && waves.hasAttribute(name) ? value : fallback;
+  };
+  const spacing = number("spacing", 10);
+  const line = number("line-width", 1);
+  const alpha = WAVES_BASE * number("opacity", 1);
+  const turn = (number("rotation", 0) * Math.PI) / 180;
+  const angle = (Math.atan2(Math.cos(turn), -Math.sin(turn)) * 180) / Math.PI;
+  const across =
+    Math.abs(width * Math.sin((angle * Math.PI) / 180)) + Math.abs(height * Math.cos((angle * Math.PI) / 180));
+  const start = (((across / 2 - line / 2) % spacing) + spacing) % spacing;
+  const color = `color-mix(in srgb, currentColor ${(alpha * 100).toFixed(1)}%, transparent)`;
+  const stops =
+    start + line <= spacing
+      ? `transparent 0 ${start}px, ${color} ${start}px ${start + line}px, transparent ${start + line}px ${spacing}px`
+      : `${color} 0 ${start + line - spacing}px, transparent ${start + line - spacing}px ${start}px, ${color} ${start}px ${spacing}px`;
+  return `background-image:repeating-linear-gradient(${angle.toFixed(2)}deg, ${stops});background-position:center;background-size:100% 100%;`;
+}
+
+function drawWaves() {
+  const drawn: [HTMLElement, string | null][] = [];
+  for (const waves of document.querySelectorAll("ui-waves")) {
+    const canvas = waves.querySelector<HTMLElement>("canvas");
+    const box = canvas?.getBoundingClientRect();
+    if (!canvas || !box?.width || !box.height) continue;
+    if (waves.getAttribute("amplitude") !== "0" || waves.getAttribute("twist") !== "0") continue;
+    drawn.push([canvas, canvas.getAttribute("style")]);
+    canvas.setAttribute(
+      "style",
+      `${canvas.getAttribute("style") ?? ""};${wavesBackground(waves, box.width, box.height)}`,
+    );
+  }
+  return () => {
+    for (const [canvas, style] of drawn)
+      if (style === null) canvas.removeAttribute("style");
+      else canvas.setAttribute("style", style);
+  };
+}
+
 function snapshot() {
   freezeAnimations();
   syncForms();
   const hidePlaceholders = showPlaceholders();
+  const clearWaves = drawWaves();
   let html = `<!doctype html>${document.documentElement.outerHTML}`;
+  clearWaves();
   hidePlaceholders();
   let hoisted = "";
   for (const el of document.querySelectorAll(TOP_LAYER)) {
@@ -254,7 +301,7 @@ function snapshot() {
     hoisted += `<div style="display:contents;${inherited(el)}">${part}${backdrop}</div>`;
   }
   const end = html.lastIndexOf("</body>");
-  return end < 0 ? html + hoisted : html.slice(0, end) + hoisted + html.slice(end);
+  return end < 0 ? html + hoisted + glassFilters : html.slice(0, end) + hoisted + glassFilters + html.slice(end);
 }
 
 function ask(request: object): Promise<Measured> {
@@ -378,13 +425,13 @@ async function draw(frame: PlacedFrame) {
     rounds += await layoutLoop(frame);
   }
   live = frame.id;
-  send({ t: "frame", id: frame.id, w: frame.width, h: frame.height, html: snapshot() });
+  const html = snapshot();
+  send({ t: "frame", id: frame.id, w: frame.width, h: frame.height, html });
   if (process.env.RENDER_DUMP) {
-    const { writeFileSync } = await import("node:fs");
     const css = cssNow();
     writeFileSync(
       path.join(process.env.RENDER_DUMP, `${frame.id}.html`),
-      snapshot().replace(/<head[^>]*>/, (head) => `${head}<style>${css}</style>`),
+      html.replace(/<head[^>]*>/, (head) => `${head}<style>${css}</style>`),
     );
   }
   log(`render: ${frame.id} in ${(performance.now() - started).toFixed(0)} ms, ${rounds} layout rounds`);

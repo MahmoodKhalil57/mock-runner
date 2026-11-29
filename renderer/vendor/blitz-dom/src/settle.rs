@@ -42,8 +42,10 @@ impl BaseDocument {
         let mut used: Option<Sizes> = None;
         for pass in 1..=MAX_PASSES {
             let sizes = self.container_sizes();
-            let fixed = self.fix_subgrids() | self.fix_intrinsic_sizes() | self.fix_ellipsis();
-            if !fixed && (sizes.is_empty() || used.as_ref() == Some(&sizes)) {
+            let fixed = self.fix_subgrids() | self.fix_intrinsic_sizes();
+            let settled = !fixed && (sizes.is_empty() || used.as_ref() == Some(&sizes));
+            // Ellipses cut text to the final widths, so they wait until everything else has settled
+            if settled && !self.fix_ellipsis() {
                 return pass;
             }
             if used.as_ref() != Some(&sizes) {

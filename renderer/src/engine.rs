@@ -1,5 +1,3 @@
-use anyrender::ImageRenderer;
-use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::{BaseDocument, DocumentConfig, NodeId};
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -395,12 +393,7 @@ impl Engine {
             return;
         };
         let (width, height) = (page.width, page.height);
-        let mut renderer = VelloCpuImageRenderer::new(width, height);
-        let mut rgba = Vec::new();
-        renderer.render_to_vec(
-            |scene| blitz_paint::paint_scene(scene, &mut page.doc, 1.0, width, height, 0, 0),
-            &mut rgba,
-        );
+        let rgba = crate::backdrop::paint_rgba(&mut page.doc, width, height);
         (self.out)(Output::Painted {
             id: id.to_string(),
             width,

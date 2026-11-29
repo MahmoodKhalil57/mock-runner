@@ -122,6 +122,7 @@ export async function compose(route: string, open?: Open) {
   place.go(`${DASHBOARD_ROUTE}${route === "/" ? "/" : route}`, true);
   document.documentElement.lang = locale();
   document.documentElement.dir = dir();
+  document.documentElement.dataset.glass = "refract";
   const dashboard = dashboardOf({ config: blank, seedUsers: people, autoSignIn: person, place });
   await import("saastemlycrm-design-system/src/components/shell/app.ts");
   for (const s of document.head.querySelectorAll("style[data-render]")) s.remove();

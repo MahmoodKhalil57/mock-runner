@@ -1,5 +1,3 @@
-use anyrender::ImageRenderer;
-use anyrender_vello_cpu::VelloCpuImageRenderer;
 use blitz_dom::DocumentConfig;
 use blitz_html::HtmlDocument;
 use blitz_traits::shell::{ColorScheme, Viewport};
@@ -27,12 +25,7 @@ fn main() {
     let parsed = started.elapsed();
     let passes = doc.resolve_settled(0.0);
     let resolved = started.elapsed();
-    let mut renderer = VelloCpuImageRenderer::new(width, height);
-    let mut pixels = Vec::new();
-    renderer.render_to_vec(
-        |scene| blitz_paint::paint_scene(scene, &mut doc, 1.0, width, height, 0, 0),
-        &mut pixels,
-    );
+    let pixels = config_renderer::backdrop::paint_rgba(&mut doc, width, height);
     let painted = started.elapsed();
     if let Ok(path) = std::env::var("BOXES") {
         let mut rows = Vec::new();

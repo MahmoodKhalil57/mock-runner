@@ -660,9 +660,15 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 let unscrolled_transform = cx.transform;
 
                 let border_box = cx.frame.border_box_path().bounding_box();
-                let filter = convert_filters(&effects.filter.0, border_box).map(Arc::new);
+                let filter = if crate::backdrop::uses_svg_filters(&effects.filter.0) {
+                    crate::backdrop::backdrop_filter(&effects.filter.0, border_box, self.dom)
+                } else {
+                    convert_filters(&effects.filter.0, border_box)
+                }
+                .map(Arc::new);
                 let backdrop_filter =
-                    convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
+                    crate::backdrop::backdrop_filter(&effects.backdrop_filter.0, border_box, self.dom)
+                        .map(Arc::new);
 
                 // Adjust effect layer clip by filter expansion area
                 //
@@ -683,17 +689,32 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 effect_layer_clip.x1 += filter_expansion_area.x1;
                 effect_layer_clip.y1 += filter_expansion_area.y1;
 
+                // The backdrop goes in a layer of its own, clipped to the rounded border box like
+                // the element's background, so a scene can draw it ahead of the element's content.
+                if let Some(backdrop) = backdrop_filter {
+                    scene.push_layer(
+                        peniko::Fill::NonZero,
+                        BlendMode::default(),
+                        1.0,
+                        cx.transform,
+                        &cx.frame.border_box_path(),
+                        None,
+                        Some(backdrop),
+                    );
+                    scene.pop_layer();
+                }
+
                 // Opacity/Filter layer if box has opacity or a filter.
                 // Clipped to border-box as it needs to include the background and borders.
                 self.layer_manager.maybe_with_layer(
                     scene,
-                    has_opacity || filter.is_some() || backdrop_filter.is_some(),
+                    has_opacity || filter.is_some(),
                     BlendMode::default(),
                     opacity,
                     cx.transform,
                     &effect_layer_clip,
                     filter,
-                    backdrop_filter,
+                    None,
                     |scene| {
                         if paints_own_box {
                             cx.draw_background(scene);

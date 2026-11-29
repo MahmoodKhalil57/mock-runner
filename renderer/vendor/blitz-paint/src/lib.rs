@@ -12,6 +12,7 @@ mod kurbo_css;
 mod layers;
 mod render;
 mod sizing;
+mod backdrop;
 mod text;
 mod text_decorations;
 

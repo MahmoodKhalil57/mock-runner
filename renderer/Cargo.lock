@@ -314,6 +314,8 @@ dependencies = [
  "blitz-html",
  "blitz-paint",
  "blitz-traits",
+ "kurbo",
+ "peniko",
  "png",
  "serde",
  "serde_json",
