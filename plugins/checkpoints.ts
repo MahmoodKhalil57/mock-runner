@@ -189,7 +189,7 @@ export class ContextPool {
 
   get(index: number, as?: string) {
     const browser = this.browsers[index % this.browsers.length]!;
-    const key = `${index % this.browsers.length}|${as ?? ""}`;
+    const key = `${index}|${as ?? ""}`;
     let context = this.#contexts.get(key);
     if (!context) {
       context = openContext(browser, this.clock);

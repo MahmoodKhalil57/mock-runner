@@ -16,7 +16,7 @@ export const SIZES = [
   { width: 741, height: 640 },
   { width: 742, height: 640 },
 ];
-export type Open = "nav" | "aside" | "both" | "none";
+export type Open = "nav" | "aside" | "both" | "none" | "page";
 export const OPEN_FRAMES: { width: number; height: number; open: Open }[] = [
   { width: 636, height: 640, open: "nav" },
   { width: 741, height: 640, open: "nav" },
@@ -27,7 +27,13 @@ export const OPEN_FRAMES: { width: number; height: number; open: Open }[] = [
   { width: 742, height: 640, open: "aside" },
   { width: 1080, height: 640, open: "none" },
 ];
+export const PAGE_FRAMES = [267, 318, 370, 529, 530, 635, 636].map((width) => ({
+  width,
+  height: 546,
+  open: "page" as const,
+}));
 export const FRAME_GAP = 80;
+export const GROUP_GAP = 160;
 export const ROW_GAP = 120;
 export const LABEL_SPACE = 40;
 export const SCHEMES = ["light", "dark"] as const;
@@ -48,6 +54,7 @@ export interface PlacedFrame extends ExplodeFrame {
   x: number;
   y: number;
   label: string;
+  group: string;
 }
 
 export interface CheckpointShot {
@@ -95,33 +102,43 @@ export function framesOf(
   );
 }
 
-export const defaultFrames = () => framesOf([BLANK_ROUTE], [...SIZES, ...OPEN_FRAMES]);
+export const defaultFrames = () => framesOf([BLANK_ROUTE], [...SIZES, ...OPEN_FRAMES, ...PAGE_FRAMES]);
 
 const OPENED: Record<Open, string> = {
   nav: "left sidebar open",
   aside: "right sidebar open",
   both: "both sidebars open",
   none: "both sidebars closed",
+  page: "",
 };
+
+const groupOf = (frame: ExplodeFrame) => (frame.open === "page" ? "Pages" : "Shell");
+
+const rowOf = (frame: ExplodeFrame) =>
+  frame.open === "aside" ? "aside" : frame.open === "nav" || frame.open === "both" ? "nav" : "";
 
 export function labelOf(frame: ExplodeFrame) {
   const size = `${frame.width} × ${frame.height}`;
   const where = frame.route === BLANK_ROUTE ? "" : `${frame.route} · `;
-  return `${where}${size}${frame.as ? ` · ${frame.as}` : ""}${frame.open ? ` · ${OPENED[frame.open]}` : ""}`;
+  return `${where}${size}${frame.as ? ` · ${frame.as}` : ""}${frame.open && OPENED[frame.open] ? ` · ${OPENED[frame.open]}` : ""}`;
 }
 
 export function layout(frames: ExplodeFrame[], gap = FRAME_GAP, rowGap = ROW_GAP): PlacedFrame[] {
   const rows = new Map<string, ExplodeFrame[]>();
   for (const frame of frames) {
-    const key = `${frame.route}\n${frame.as ?? ""}\n${frame.open === "aside" ? "aside" : frame.open && frame.open !== "none" ? "nav" : ""}`;
+    const key = `${groupOf(frame)}\n${frame.route}\n${frame.as ?? ""}\n${rowOf(frame)}`;
     rows.set(key, [...(rows.get(key) ?? []), frame]);
   }
   const placed: PlacedFrame[] = [];
   let y = 0;
+  let group: string | null = null;
   for (const row of rows.values()) {
+    const next = groupOf(row[0]!);
+    if (group !== null && next !== group) y += GROUP_GAP;
+    group = next;
     let x = 0;
     for (const frame of row) {
-      placed.push({ ...frame, x, y, label: labelOf(frame) });
+      placed.push({ ...frame, x, y, label: labelOf(frame), group: next });
       x += frame.width + gap;
     }
     y += Math.max(...row.map((f) => f.height)) + LABEL_SPACE + rowGap;

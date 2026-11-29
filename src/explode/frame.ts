@@ -11,6 +11,8 @@ type Person = { id: string; email: string; password: string; name?: string; init
 type App = HTMLElement & { route?: unknown; updateComplete?: Promise<unknown> };
 type Shell = HTMLElement & {
   updateComplete?: Promise<unknown>;
+  navOpen: boolean;
+  asideOpen: boolean;
   toggleNav(open?: boolean): Promise<unknown>;
   toggleAside(open?: boolean): Promise<unknown>;
 };
@@ -29,7 +31,22 @@ const people = (seedsFromGlob(seedModules).collections[userSlug] ?? []).filter(
 const params = new URLSearchParams(location.search);
 const wanted = params.get("as")?.toLowerCase();
 const asked = params.get("open");
-const open = asked === "nav" || asked === "aside" || asked === "both" || asked === "none" ? asked : null;
+const open =
+  asked === "nav" || asked === "aside" || asked === "both" || asked === "none" || asked === "page" ? asked : null;
+
+const PAGE_ONLY = `
+ui-frame-header, ui-frame-column, ui-frame-main footer[data-frame-region], dashboard-agent { display: none !important; }
+body { min-width: 0 !important; }
+ui-frame > div { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+ui-frame-main > div { grid-area: 1 / 1 / -1 / -1 !important; margin: 0 !important; min-width: 0 !important; grid-template-rows: minmax(0, 1fr) !important; }
+ui-frame-main > div > div { grid-row: 1 / -1 !important; }
+`;
+
+if (open === "page") {
+  const style = document.createElement("style");
+  style.textContent = PAGE_ONLY;
+  document.head.append(style);
+}
 const person =
   people.find((u) => wanted && (String(u.id).toLowerCase() === wanted || u.email.toLowerCase() === wanted)) ??
   people[0];
@@ -108,8 +125,10 @@ async function opened() {
     shell = document.querySelector<Shell>("ui-app-shell");
   }
   await shell.updateComplete;
-  await shell.toggleNav(open === "nav" || open === "both");
-  await shell.toggleAside(open === "aside" || open === "both");
+  const nav = open === "nav" || open === "both";
+  const aside = open === "aside" || open === "both";
+  if (shell.navOpen !== nav) await shell.toggleNav(nav);
+  if (shell.asideOpen !== aside) await shell.toggleAside(aside);
 }
 
 const opening = opened();

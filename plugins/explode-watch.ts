@@ -15,6 +15,7 @@ import {
 import {
   appsOf,
   bootApp,
+  consumersFor,
   ContextPool,
   drain,
   frameUrl,
@@ -109,7 +110,7 @@ export function explodeWatch(
     const generation = epoch;
     store.restart();
     const marks = { loaded: since, settled: since };
-    await Promise.all(warms.map((warm) => capture(warm, generation, true, marks)));
+    await drain(warms, consumersFor(), (warm) => capture(warm, generation, true, marks));
     if (generation !== epoch) return;
     await publish(
       options.frames(),
@@ -137,11 +138,11 @@ export function explodeWatch(
     const frames = options.frames();
     await store.open(await readManifest(path.join(dir, CHECKPOINTS_MANIFEST)));
     const keys = appsOf(frames);
-    pool = new ContextPool(await launchPool(keys.length), Date.now());
+    pool = new ContextPool(await launchPool(Math.min(keys.length, consumersFor())), Date.now());
     const booted: Warm[] = [];
     await drain(
       keys.map((key, i) => ({ key, i })),
-      keys.length,
+      consumersFor(),
       async ({ key, i }) => {
         const app = await bootApp(await pool!.get(i, key.as), key, url, key.frames[0]!.route);
         booted[i] = { app, frames: key.frames };
@@ -152,7 +153,7 @@ export function explodeWatch(
       `mock-runner: explode watch: ${keys.length} warm pages for ${frames.length} frames booted in ${seconds(performance.now() - begun)} s`,
     );
     const marks = { loaded: begun, settled: begun };
-    await Promise.all(warms.map((warm) => capture(warm, epoch, false, marks)));
+    await drain(warms, consumersFor(), (warm) => capture(warm, epoch, false, marks));
     await publish(frames, begun, "");
   }
 

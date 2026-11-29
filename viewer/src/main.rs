@@ -40,6 +40,8 @@ struct Frame {
     height: f32,
     label: String,
     #[serde(default)]
+    group: String,
+    #[serde(default)]
     shots: Option<Schemes>,
 }
 
@@ -197,7 +199,7 @@ impl Viewer {
 
     fn fit(&mut self, width: f32, height: f32, view_w: f32, view_h: f32) {
         let pad = 48.0;
-        let top = 96.0;
+        let top = 128.0;
         let zoom =
             ((view_w - pad * 2.0) / width.max(1.0)).min((view_h - top - pad) / height.max(1.0));
         self.zoom = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
@@ -214,6 +216,8 @@ impl Viewer {
 }
 
 struct Palette {
+    group: u32,
+    group_edge: u32,
     back: u32,
     card: u32,
     ink: u32,
@@ -222,6 +226,8 @@ struct Palette {
 }
 
 const DARK: Palette = Palette {
+    group: 0xffffff0a,
+    group_edge: 0xffffff14,
     back: 0x111318,
     card: 0x1d2027,
     ink: 0xe6e8ee,
@@ -229,6 +235,8 @@ const DARK: Palette = Palette {
     accent: 0x3b82f6,
 };
 const LIGHT: Palette = Palette {
+    group: 0x0000000a,
+    group_edge: 0x00000014,
     back: 0xeef0f4,
     card: 0xffffff,
     ink: 0x1b1e24,
@@ -274,6 +282,59 @@ impl Render for Viewer {
         let sharp = self.zoom * window.scale_factor() > 1.0;
         let mut frames = Vec::new();
         if let Some(loaded) = &self.loaded {
+            let mut groups: Vec<(&str, f32, f32, f32, f32)> = Vec::new();
+            for frame in &loaded.manifest.frames {
+                let (r, b) = (frame.x + frame.width, frame.y + frame.height);
+                match groups.iter_mut().find(|g| g.0 == frame.group) {
+                    Some(g) => {
+                        *g = (
+                            g.0,
+                            g.1.min(frame.x),
+                            g.2.min(frame.y),
+                            g.3.max(r),
+                            g.4.max(b),
+                        )
+                    }
+                    None => groups.push((&frame.group, frame.x, frame.y, r, b)),
+                }
+            }
+            for (name, x0, y0, x1, y1) in groups {
+                if name.is_empty() {
+                    continue;
+                }
+                let pad = 48.0 * self.zoom;
+                let (left, top) = (
+                    x0 * self.zoom + self.x - pad,
+                    y0 * self.zoom + self.y - pad - 44.0,
+                );
+                let (w, h) = (
+                    (x1 - x0) * self.zoom + pad * 2.0,
+                    (y1 - y0) * self.zoom + pad * 2.0 + 44.0,
+                );
+                frames.push(
+                    div()
+                        .absolute()
+                        .left(px(left))
+                        .top(px(top))
+                        .w(px(w))
+                        .h(px(h))
+                        .rounded_xl()
+                        .bg(gpui::rgba(colors.group))
+                        .border_1()
+                        .border_color(gpui::rgba(colors.group_edge))
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(16.0))
+                                .top(px(10.0))
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgb(colors.ink))
+                                .child(name.to_string()),
+                        )
+                        .into_any_element(),
+                );
+            }
             for frame in &loaded.manifest.frames {
                 let (left, top) = (frame.x * self.zoom + self.x, frame.y * self.zoom + self.y);
                 let (w, h) = (frame.width * self.zoom, frame.height * self.zoom);
