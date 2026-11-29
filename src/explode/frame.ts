@@ -166,7 +166,6 @@ async function widgets() {
   const date = fields.find((f) => f.type === "date")?.name ?? "updatedAt";
   const choice = fields.find((f) => f.type === "select" || f.type === "radio")?.name;
   const plural = typeof chosen.labels?.plural === "string" ? chosen.labels.plural : slug;
-  const global = globals()[0];
   return [
     { size: "s", metrics: { collection: slug, items: [{ label: plural, main: true }] } },
     { title: plural, size: "s", records: { collection: slug, columns: columns.slice(0, 3), layout: "list", limit: 5 } },
@@ -183,9 +182,6 @@ async function widgets() {
     { title: plural, size: "m", breakdown: { collection: slug, by: date, bucket: "month", chart: "bars" } },
     ...(choice ? [{ title: plural, size: "m", breakdown: { collection: slug, by: choice, as: "ring" } }] : []),
     { title: plural, size: "l", records: { collection: slug, columns, limit: 6 } },
-    { size: "l", collection: { collection: slug } },
-    ...(id !== null ? [{ size: "l", document: { collection: slug, id } }] : []),
-    ...(global ? [{ size: "l", global: { global: global.slug } }] : []),
   ];
 }
 

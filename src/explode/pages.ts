@@ -33,12 +33,12 @@ export const PAGE_FRAMES = [267, 318, 370, 529, 530, 635, 636].map((width) => ({
   open: "page" as const,
 }));
 export const WIDGET_FRAMES = [
-  { width: 267, height: 6840, open: "widgets" as const },
-  { width: 636, height: 6840, open: "widgets" as const },
+  { width: 267, height: 3704, open: "widgets" as const },
+  { width: 636, height: 3704, open: "widgets" as const },
 ];
 export const PANES = [267, 530, 974].map((width) => ({ width, height: 546, open: "page" as const }));
 export const FRAME_GAP = 80;
-export const GROUP_GAP = 160;
+export const GROUP_GAP = 320;
 export const ROW_GAP = 120;
 export const LABEL_SPACE = 40;
 export const SCHEMES = ["light", "dark"] as const;

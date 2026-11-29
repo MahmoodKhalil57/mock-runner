@@ -310,14 +310,16 @@ impl Render for Viewer {
                     continue;
                 }
                 let pad = 48.0 * self.zoom;
+                let head = 120.0 * self.zoom;
                 let (left, top) = (
                     x0 * self.zoom + self.x - pad,
-                    y0 * self.zoom + self.y - pad - 44.0,
+                    y0 * self.zoom + self.y - pad - head,
                 );
                 let (w, h) = (
                     (x1 - x0) * self.zoom + pad * 2.0,
-                    (y1 - y0) * self.zoom + pad * 2.0 + 44.0,
+                    (y1 - y0) * self.zoom + pad * 2.0 + head,
                 );
+                let titled = head >= 28.0;
                 frames.push(
                     div()
                         .absolute()
@@ -329,7 +331,7 @@ impl Render for Viewer {
                         .bg(gpui::rgba(colors.group))
                         .border_1()
                         .border_color(gpui::rgba(colors.group_edge))
-                        .child(
+                        .children(titled.then(|| {
                             div()
                                 .absolute()
                                 .left(px(16.0))
@@ -337,8 +339,8 @@ impl Render for Viewer {
                                 .text_sm()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(colors.ink))
-                                .child(name.to_string()),
-                        )
+                                .child(name.to_string())
+                        }))
                         .into_any_element(),
                 );
             }
