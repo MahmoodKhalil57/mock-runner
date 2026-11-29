@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { installMeasure, type Ask, type Measured } from "../src/render/measure.ts";
+import { installTopLayer } from "../src/render/top-layer.ts";
 import type { Open, PlacedFrame } from "../src/explode/pages.ts";
 
 const MARK = "\u0001";
@@ -47,6 +48,7 @@ GlobalRegistrator.register({
   settings: { navigation: { disableMainFrameNavigation: true, disableChildFrameNavigation: true } },
 });
 const measure = installMeasure({ width: 1080, height: 640 });
+installTopLayer();
 const define = customElements.define.bind(customElements);
 customElements.define = (name, constructor, options) => {
   if (!customElements.get(name)) define(name, constructor, options);
@@ -62,7 +64,30 @@ const longhands = (css: string) =>
     return `${lead}container-name:${name};${type ? `container-type:${type};` : ""}${end === "}" ? "}" : ""}`;
   });
 const systemFont = (css: string) => css.replace(/(^|[,:\s])(["']?)Segoe UI\2(?=\s*[,;}])/g, "$1system-ui");
-const cssNow = () => systemFont(longhands(optimize(compiler.build([...candidates]), { minify: false }).code));
+const UA = `@layer render-ua {
+  [popover] {
+    position: fixed;
+    inset: 0;
+    width: fit-content;
+    height: fit-content;
+    margin: auto;
+    border: solid;
+    padding: 0.25em;
+    overflow: auto;
+    color: CanvasText;
+    background-color: Canvas;
+  }
+  [data-backdrop] {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.1);
+  }
+}
+`;
+const backdrops = (css: string) =>
+  css.replace(/(^|[\s,{(])::backdrop/g, "$1[data-backdrop]").replaceAll("::backdrop", " + [data-backdrop]");
+const cssNow = () =>
+  UA + backdrops(systemFont(longhands(optimize(compiler.build([...candidates]), { minify: false }).code)));
 let cssSent = false;
 const shareCss = () => {
   let grew = false;
@@ -131,7 +156,49 @@ async function settle() {
   observer.disconnect();
 }
 
-const snapshot = () => `<!doctype html>${document.documentElement.outerHTML}`;
+const TOP_LAYER = "[data-popover-open], dialog[data-modal]";
+
+function syncForms() {
+  for (const el of document.querySelectorAll("input")) {
+    if (el.type === "checkbox" || el.type === "radio") el.toggleAttribute("checked", el.checked);
+    else if (el.getAttribute("value") !== el.value) el.setAttribute("value", el.value);
+  }
+  for (const el of document.querySelectorAll("textarea")) if (el.textContent !== el.value) el.textContent = el.value;
+  for (const el of document.querySelectorAll("option")) el.toggleAttribute("selected", el.selected);
+}
+
+function inherited(el: Element) {
+  const seen = new Set<string>();
+  let vars = "";
+  for (let at = el.parentElement; at; at = at.parentElement) {
+    const style = (at as HTMLElement).style;
+    if (!style) continue;
+    for (let i = 0; i < style.length; i++) {
+      const name = style[i]!;
+      if (!name.startsWith("--") || seen.has(name)) continue;
+      seen.add(name);
+      vars += `${name}:${style.getPropertyValue(name)};`;
+    }
+  }
+  return vars.replaceAll('"', "&quot;");
+}
+
+function snapshot() {
+  syncForms();
+  let html = `<!doctype html>${document.documentElement.outerHTML}`;
+  let hoisted = "";
+  for (const el of document.querySelectorAll(TOP_LAYER)) {
+    if (el.parentElement?.closest(TOP_LAYER)) continue;
+    const part = el.outerHTML;
+    const at = html.indexOf(part);
+    if (at < 0) continue;
+    html = html.slice(0, at) + html.slice(at + part.length);
+    const backdrop = el.localName === "dialog" ? "<div data-backdrop></div>" : "";
+    hoisted += `<div style="display:contents;${inherited(el)}">${part}${backdrop}</div>`;
+  }
+  const end = html.lastIndexOf("</body>");
+  return end < 0 ? html + hoisted : html.slice(0, end) + hoisted + html.slice(end);
+}
 
 function ask(request: object): Promise<Measured> {
   return new Promise((resolve) => {
@@ -172,7 +239,10 @@ let live: string | null = null;
 
 function click(n: number) {
   const el = measure.element(n);
-  if (!el) return false;
+  return el ? clickElement(el) : false;
+}
+
+function clickElement(el: Element) {
   const box = el.getBoundingClientRect();
   const at = { bubbles: true, cancelable: true, composed: true, button: 0, clientX: box.x + 1, clientY: box.y + 1 };
   el.dispatchEvent(new PointerEvent("pointerdown", at));
@@ -235,6 +305,16 @@ async function draw(frame: PlacedFrame) {
     await settle();
     rounds += await layoutLoop(frame);
   }
+  for (const step of frame.steps ?? []) {
+    const target = document.querySelector(step);
+    if (!target) {
+      log(`render: ${frame.id} has nothing matching ${step}`);
+      break;
+    }
+    clickElement(target);
+    await settle();
+    rounds += await layoutLoop(frame);
+  }
   for (const act of acts.get(frame.id) ?? []) {
     perform(act);
     await settle();
@@ -256,7 +336,9 @@ async function draw(frame: PlacedFrame) {
 async function run(job: Job) {
   if (job.kind === "all") {
     const only = process.env.RENDER_FRAMES?.split(",").filter(Boolean);
-    frames = composer.frames().filter((f) => !only || only.includes(f.id));
+    const wanted = (id: string) =>
+      !only || only.some((pick) => (pick.endsWith("*") ? id.startsWith(pick.slice(0, -1)) : id === pick));
+    frames = composer.frames().filter((f) => wanted(f.id));
     send({ t: "frames", frames });
     jobs.splice(0, jobs.length, ...jobs.filter((j) => j.kind === "act"));
     for (const frame of frames) jobs.push({ kind: "frame", frame });

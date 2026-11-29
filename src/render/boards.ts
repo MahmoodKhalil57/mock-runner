@@ -1,3 +1,4 @@
+import type { ExplodeFrame } from "../explode/pages.ts";
 import { componentOf } from "saastemlycrm-design-system/src/lib/dashboard/project.ts";
 
 type Field = { name?: string; type?: string; fields?: Field[]; tabs?: { fields?: Field[] }[] };
@@ -21,6 +22,66 @@ const shown = (c: { admin?: { hidden?: unknown } }) =>
   c.admin?.hidden !== true && typeof c.admin?.hidden !== "function";
 const collectionsOf = (project: Project) => (project.collections as Collection[]).filter(shown);
 const globalsOf = (project: Project) => ((project.globals ?? []) as Global[]).filter(shown);
+
+const SHEET_WIDTHS = [320, 424, 635];
+const SHEETS = "Sheets and menus";
+const PICKERS = [
+  { kind: "background", title: "Background picker", width: 1080 },
+  { kind: "scheme", title: "Theme picker", width: 1080 },
+  { kind: "language", title: "Language picker", width: 1080 },
+  { kind: "all", title: "Appearance menu", width: 424 },
+];
+const RECORD_WIDTHS = [1080, 424];
+const quoted = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
+const labelOf = (c: Collection) => {
+  const singular = (c.labels as { singular?: unknown } | undefined)?.singular;
+  return typeof singular === "string" ? singular : c.slug;
+};
+
+export function overlayFrames(project: Project, firstId: FirstId, blank: string): ExplodeFrame[] {
+  const sheets = (["nav", "aside"] as const).flatMap((side) =>
+    SHEET_WIDTHS.map((width) => ({
+      id: `sheet-${side}-${width}x640`,
+      route: blank,
+      width,
+      height: 640,
+      open: side,
+      group: SHEETS,
+      row: `sheet-${side}`,
+      title: side === "nav" ? "Left sidebar sheet" : "Right sidebar sheet",
+    })),
+  );
+  const pickers = PICKERS.map(({ kind, title, width }) => ({
+    id: `picker-${kind}-${width}x640`,
+    route: blank,
+    width,
+    height: 640,
+    open: "none" as const,
+    steps: [`ui-appearance[kind="${kind}"] [data-trigger]`],
+    group: SHEETS,
+    row: "pickers",
+    title,
+  }));
+  const records = RECORD_WIDTHS.flatMap((width) =>
+    collectionsOf(project).flatMap((c) => {
+      if (firstId(c.slug) === null) return [];
+      return [
+        {
+          id: `record-${c.slug}-${width}x640`,
+          route: `/collections/${c.slug}`,
+          width,
+          height: 640,
+          open: "none" as const,
+          steps: [`a[href*=${quoted(`/collections/${c.slug}/`)}]:not([href$="/create"])`],
+          group: SHEETS,
+          row: `records-${width}`,
+          title: `${labelOf(c)} record sheet`,
+        },
+      ];
+    }),
+  );
+  return [...sheets, ...pickers, ...records];
+}
 
 export function routesOf(project: Project, firstId: FirstId, hidden: string) {
   const found = ["/"];

@@ -308,13 +308,15 @@ impl selectors::Element for BlitzNode<'_> {
             NonTSPseudoClass::Default => false,
 
             NonTSPseudoClass::InRange => false,
-            NonTSPseudoClass::Modal => false,
+            NonTSPseudoClass::Modal => self.0.attr(LocalName::from("data-modal")).is_some(),
             NonTSPseudoClass::MozTopmostModal => false,
             NonTSPseudoClass::MozInert => self.element_state().contains(ElementState::INERT),
             NonTSPseudoClass::Open => self.element_state().contains(ElementState::OPEN),
             NonTSPseudoClass::Optional => false,
             NonTSPseudoClass::OutOfRange => false,
-            NonTSPseudoClass::PopoverOpen => false,
+            NonTSPseudoClass::PopoverOpen => {
+                self.0.attr(LocalName::from("data-popover-open")).is_some()
+            }
             NonTSPseudoClass::Required => false,
             NonTSPseudoClass::UserInvalid => false,
             NonTSPseudoClass::UserValid => false,

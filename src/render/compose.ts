@@ -11,7 +11,7 @@ import { RestApi } from "../mock/runtime/rest.ts";
 import { MemoryStore } from "../mock/runtime/store.ts";
 import { seedsFromGlob } from "../mock/runtime/seed.ts";
 import { BLANK_ROUTE, defaultFrames, layout, paneFrames, type Open, type PlacedFrame } from "../explode/pages.ts";
-import { defineBlank, routesOf, sourcesOf, type Project, type Source } from "./boards.ts";
+import { defineBlank, overlayFrames, routesOf, sourcesOf, type Project, type Source } from "./boards.ts";
 
 type Doc = Record<string, unknown> & { id: string };
 type Person = { id: string; email: string; password: string };
@@ -30,7 +30,9 @@ ui-frame > div { grid-template-columns: minmax(0, 1fr) !important; grid-template
 ui-frame-main > div { grid-area: 1 / 1 / -1 / -1 !important; margin: 0 !important; min-width: 0 !important; grid-template-rows: minmax(0, 1fr) !important; }
 ui-frame-main > div > div { grid-row: 1 / -1 !important; }
 `;
-const STILL = `*, *::before, *::after { transition: none !important; animation: none !important; }`;
+const STILL = `*, *::before, *::after { transition: none !important; animation: none !important; }
+[data-popover-open], dialog[data-modal] { position: fixed !important; z-index: 2147483647 !important; }
+[data-backdrop] { z-index: 2147483646 !important; }`;
 
 const config = localizeConfig(dashboardConfig);
 const seeds = seedsFromGlob(seedModules);
@@ -72,7 +74,11 @@ globalThis.fetch = routed;
 window.fetch = routed;
 
 export function frames(): PlacedFrame[] {
-  return layout([...defaultFrames(), ...paneFrames(routesOf(project, firstId, BLANK_ROUTE))]);
+  return layout([
+    ...defaultFrames(),
+    ...overlayFrames(project, firstId, BLANK_ROUTE),
+    ...paneFrames(routesOf(project, firstId, BLANK_ROUTE)),
+  ]);
 }
 
 export async function compose(route: string, open?: Open) {

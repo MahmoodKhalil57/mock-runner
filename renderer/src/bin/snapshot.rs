@@ -42,6 +42,7 @@ fn main() {
             };
             let wanted = match tag.strip_prefix('#') {
                 Some(id) => el.attr(blitz_dom::LocalName::from("id")) == Some(id),
+                None if tag == "probe" => el.attr(blitz_dom::LocalName::from("data-probe")).is_some(),
                 None => &*el.name.local == tag.as_str(),
             };
             if !wanted {

@@ -53,6 +53,10 @@ export interface ExplodeFrame {
   height: number;
   as?: string;
   open?: Open;
+  steps?: string[];
+  group?: string;
+  row?: string;
+  title?: string;
 }
 
 export interface PlacedFrame extends ExplodeFrame {
@@ -124,19 +128,21 @@ const OPENED: Record<Open, string> = {
 };
 
 const groupOf = (frame: ExplodeFrame) =>
-  frame.open === "widgets"
+  frame.group ??
+  (frame.open === "widgets"
     ? "Widgets"
     : frame.open !== "page"
       ? "Shell"
       : frame.route === BLANK_ROUTE
         ? "Pages"
-        : "All pages";
+        : "All pages");
 
 const rowOf = (frame: ExplodeFrame) =>
   frame.open === "aside" ? "aside" : frame.open === "nav" || frame.open === "both" ? "nav" : "";
 
 export function labelOf(frame: ExplodeFrame) {
   const size = `${frame.width} × ${frame.height}`;
+  if (frame.title) return `${frame.title} · ${size}`;
   const where = frame.route === BLANK_ROUTE ? "" : `${frame.route} · `;
   return `${where}${size}${frame.as ? ` · ${frame.as}` : ""}${frame.open && OPENED[frame.open] ? ` · ${OPENED[frame.open]}` : ""}`;
 }
@@ -144,7 +150,9 @@ export function labelOf(frame: ExplodeFrame) {
 export function layout(frames: ExplodeFrame[], gap = FRAME_GAP, rowGap = ROW_GAP): PlacedFrame[] {
   const rows = new Map<string, ExplodeFrame[]>();
   for (const frame of frames) {
-    const key = `${groupOf(frame)}\n${frame.route}\n${frame.as ?? ""}\n${rowOf(frame)}`;
+    const key = frame.row
+      ? `${groupOf(frame)}\n${frame.row}`
+      : `${groupOf(frame)}\n${frame.route}\n${frame.as ?? ""}\n${rowOf(frame)}`;
     rows.set(key, [...(rows.get(key) ?? []), frame]);
   }
   const placed: PlacedFrame[] = [];
