@@ -1,6 +1,6 @@
 {
   "name": "mock-runner",
-  "version": "1.15.1",
+  "version": "1.15.2",
   "private": true,
   "description": "A Payload-compatible backend that runs in the browser: a service worker serves a Payload config's REST API from IndexedDB. Knows no project and no dashboard.",
   "type": "module",
@@ -21,7 +21,7 @@
     "@tailwindcss/node": "^4.3.5",
     "happy-dom": "^21.0.4",
     "qs-esm": "^8.0.2",
-    "saastemlycrm-design-system": "git+https://github.com/MahmoodKhalil57/saastemlycrm-design-system.git#v1.17.2"
+    "saastemlycrm-design-system": "git+https://github.com/MahmoodKhalil57/saastemlycrm-design-system.git#v1.17.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
