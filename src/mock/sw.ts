@@ -6,7 +6,10 @@ import { seedsFromGlob } from "./runtime/seed.ts";
 import { IndexedDbStore } from "./runtime/store.ts";
 import { apiRoute, hostFor, serve } from "./sw-shell.ts";
 
-const engine = new Engine(config, new IndexedDbStore(), { apiRoute });
+// Projects published side by side on one origin (github.io/<project>/) each get their own database.
+const scope = new URL((self as unknown as { registration: { scope: string } }).registration.scope).pathname;
+const store = new IndexedDbStore(scope === "/" ? undefined : `shippy-mock-backend${scope.replace(/\/$/, "")}`);
+const engine = new Engine(config, store, { apiRoute });
 const api = new RestApi(engine, seedsFromGlob(seedModules));
 const users = config.admin?.user ?? config.collections.find((c) => c.auth)?.slug ?? "users";
 
