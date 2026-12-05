@@ -192,7 +192,7 @@ export function frameSearch(route: string, as?: string | null, open?: Open | nul
 export function shellRendered(doc: Document = document) {
   return (
     !!doc.querySelector("ui-app-shell header") &&
-    !!doc.querySelector("ui-app-shell nav") &&
+    !!doc.querySelector("ui-app-shell nav, ui-app-shell[bare]") &&
     !doc.querySelector("ui-frame[settling]")
   );
 }
@@ -200,7 +200,7 @@ export function shellRendered(doc: Document = document) {
 export function shellSettled(doc: Document = document) {
   return (
     !!doc.querySelector("ui-app-shell header") &&
-    !!doc.querySelector("ui-app-shell nav") &&
+    !!doc.querySelector("ui-app-shell nav, ui-app-shell[bare]") &&
     !doc.querySelector("ui-frame[settling]") &&
     !doc.querySelector("[aria-busy='true'], ui-loading, ui-skeleton")
   );
